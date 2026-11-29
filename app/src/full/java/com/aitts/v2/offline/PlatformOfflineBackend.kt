@@ -6,6 +6,7 @@ import com.aitts.v2.engine.offline.OfflineModelInstaller
 import com.aitts.v2.engine.provider.ProviderSynthesisRequest
 import com.aitts.v2.engine.provider.SynthesizedAudio
 import com.aitts.v2.engine.provider.TtsProvider
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.ModelArch
 import com.aitts.v2.model.OfflineCatalogData
@@ -28,6 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 object PlatformOfflineBackend : OfflineTtsBackendFactory {
     override fun isNativeRuntimeBundled(): Boolean = true
@@ -39,7 +41,8 @@ object PlatformOfflineBackend : OfflineTtsBackendFactory {
 
 /**
  * Reflection-free Sherpa-ONNX offline TTS provider for the `full` arm64 flavor.
- * Supports configurable `numThreads` (1..4) and `silenceScale` (0.0..1.0) via `extraParams`.
+ * Guards native [OfflineTts] lifetime with a [ReentrantReadWriteLock] so concurrent
+ * `generate()` inference never races with model reload or `releaseResources()`.
  */
 private class SherpaOfflineProvider(
     private val installer: OfflineModelInstaller
@@ -51,7 +54,7 @@ private class SherpaOfflineProvider(
         supportsNativeSpeedInBatch = true
     )
 
-    private val lock = Any()
+    private val rwLock = ReentrantReadWriteLock()
     private var loadedConfigKey: String? = null
     private var currentTts: OfflineTts? = null
 
@@ -81,12 +84,13 @@ private class SherpaOfflineProvider(
             val threads = request.config.extraParams["numThreads"]?.toFloatOrNull()?.toInt()?.coerceIn(1, 4) ?: 2
             val silenceScale = request.config.extraParams["silenceScale"]?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.2f
 
-            runCatching {
+            suspendRunCatching {
                 ensureNativeLoaded()
-                val tts = getOrInitTts(spec, threads, silenceScale)
                 val sid = parseSpeakerId(request.config.voiceId)
                 val safeSpeed = AcousticMapper.sherpaSpeed(request.config.speed)
-                val generated = tts.generate(request.text, sid, safeSpeed)
+                val generated = withTtsReadLock(spec, threads, silenceScale) { tts ->
+                    tts.generate(request.text, sid, safeSpeed)
+                }
                 val samples = generated.samples
                 if (samples.isEmpty()) throw IOException("Sherpa-ONNX 返回空音频采样")
 
@@ -100,13 +104,49 @@ private class SherpaOfflineProvider(
             }
         }
 
-    private fun getOrInitTts(spec: OfflineModelSpec, threads: Int, silenceScale: Float): OfflineTts = synchronized(lock) {
-        val key = "${spec.id}|$threads|$silenceScale"
-        if (currentTts != null && loadedConfigKey == key) return currentTts!!
-        runCatching { currentTts?.release() }
-        currentTts = null
-        loadedConfigKey = null
+    override fun releaseResources() {
+        rwLock.writeLock().lock()
+        try {
+            runCatching { currentTts?.release() }
+            currentTts = null
+            loadedConfigKey = null
+        } finally {
+            rwLock.writeLock().unlock()
+        }
+    }
 
+    private fun <T> withTtsReadLock(
+        spec: OfflineModelSpec,
+        threads: Int,
+        silenceScale: Float,
+        block: (OfflineTts) -> T
+    ): T {
+        val key = "${spec.id}|$threads|$silenceScale"
+        rwLock.readLock().lock()
+        if (currentTts == null || loadedConfigKey != key) {
+            rwLock.readLock().unlock()
+            rwLock.writeLock().lock()
+            try {
+                if (currentTts == null || loadedConfigKey != key) {
+                    runCatching { currentTts?.release() }
+                    currentTts = null
+                    loadedConfigKey = null
+                    initTtsLocked(spec, threads, silenceScale, key)
+                }
+                rwLock.readLock().lock()
+            } finally {
+                rwLock.writeLock().unlock()
+            }
+        }
+        return try {
+            val tts = currentTts ?: throw IOException("离线 TTS 实例初始化失败")
+            block(tts)
+        } finally {
+            rwLock.readLock().unlock()
+        }
+    }
+
+    private fun initTtsLocked(spec: OfflineModelSpec, threads: Int, silenceScale: Float, key: String): OfflineTts {
         val dir = installer.getModelDir(spec.id)
         val allFiles = dir.walkTopDown().toList()
         val onnx = allFiles.firstOrNull { it.extension.equals("onnx", ignoreCase = true) }
@@ -129,7 +169,7 @@ private class SherpaOfflineProvider(
             maxNumSentences = 1,
             silenceScale = silenceScale
         )
-        OfflineTts(null, ttsConfig).also {
+        return OfflineTts(null, ttsConfig).also {
             currentTts = it
             loadedConfigKey = key
         }

@@ -260,8 +260,9 @@ class ReaderViewModel(
         )
     }
 
-    fun consumePendingScroll() =
-        _uiState.update { it.copy(pendingScrollBlockIndex = null, pendingScrollCharOffset = 0, pendingLandOnLastPage = false) }
+    fun consumePendingScroll() = _uiState.update {
+        it.copy(pendingScrollBlockIndex = null, pendingScrollCharOffset = 0, pendingLandOnLastPage = false)
+    }
 
     fun onVisibleBlockChanged(blockIndex: Int, charOffset: Int = 0) {
         val chapIdx = _uiState.value.chapter?.chapterIndex ?: return
@@ -281,15 +282,11 @@ class ReaderViewModel(
         it.copy(activeSheet = sheet, showChrome = if (sheet == ReaderSheet.APPEARANCE) false else it.showChrome)
     }
     fun setDialogFlags(
-        jump: Boolean? = null,
-        info: Boolean? = null,
-        paragraph: Pair<Int, String>? = null,
-        clearPara: Boolean = false,
-        clearFootnote: Boolean = false
+        jump: Boolean? = null, info: Boolean? = null, paragraph: Pair<Int, String>? = null,
+        clearPara: Boolean = false, clearFootnote: Boolean = false
     ) = _uiState.update {
         it.copy(
-            showJumpDialog = jump ?: it.showJumpDialog,
-            showBookInfoDialog = info ?: it.showBookInfoDialog,
+            showJumpDialog = jump ?: it.showJumpDialog, showBookInfoDialog = info ?: it.showBookInfoDialog,
             longPressParagraph = if (clearPara) null else (paragraph ?: it.longPressParagraph),
             activeFootnote = if (clearFootnote) null else it.activeFootnote
         )
@@ -322,7 +319,7 @@ class ReaderViewModel(
 
     fun togglePlayPause() {
         val tts = container.readerTts.stateFlow.value
-        if ((tts.isPlaying || tts.isSynthesizing) && tts.bookId == bookId) container.readerTts.stop()
+        if (tts.isSessionActive && tts.bookId == bookId) container.readerTts.togglePauseResume()
         else ttsSearch.startTtsFromBlock(_uiState.value.visibleBlockIndex)
     }
 
@@ -340,7 +337,9 @@ class ReaderViewModel(
     suspend fun loadBookImage(resourcePath: String) =
         _uiState.value.book?.let { container.epubImageLoader.loadBookResource(it, resourcePath) }
 
-    override fun onCleared() { runCatching { _uiState.value.readiumPublication?.close() }; super.onCleared() }
+    override fun onCleared() {
+        container.bookLibrary.flushPendingWrites(); runCatching { _uiState.value.readiumPublication?.close() }; super.onCleared()
+    }
 
     class Factory(private val container: AppContainer, private val bookId: String) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

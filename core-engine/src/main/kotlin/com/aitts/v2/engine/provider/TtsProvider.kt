@@ -55,6 +55,8 @@ interface TtsProvider {
 
     suspend fun synthesize(request: ProviderSynthesisRequest): Result<SynthesizedAudio>
 
+    fun releaseResources() {}
+
     suspend fun synthesizeStream(
         request: ProviderSynthesisRequest,
         onChunk: suspend (PcmStreamChunk) -> Unit

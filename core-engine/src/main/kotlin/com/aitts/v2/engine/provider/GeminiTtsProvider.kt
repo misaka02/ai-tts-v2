@@ -5,6 +5,7 @@ import com.aitts.v2.engine.audio.PcmFrameAligner
 import com.aitts.v2.engine.audio.WavCodec
 import com.aitts.v2.engine.network.HttpClientManager
 import com.aitts.v2.engine.network.SseReader
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
 import com.aitts.v2.model.ProviderCredentials
@@ -86,7 +87,7 @@ class GeminiTtsProvider(
             .addHeader("x-goog-api-key", apiKey)
             .build()
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val root = HttpCallSupport.json.decodeFromString<JsonObject>(resp.body?.string().orEmpty())
@@ -111,7 +112,7 @@ class GeminiTtsProvider(
             val url = resolveGenerateUrl(cfg.baseUrl, model, streaming = false)
             val httpReq = buildRequest(url, apiKey, cfg, request.text, acceptSse = false)
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
@@ -154,7 +155,7 @@ class GeminiTtsProvider(
         val collector = ByteArrayOutputStream()
         var detectedRate = cfg.sampleRate.coerceAtLeast(24000)
 
-        runCatching {
+        suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                 val body = resp.body ?: throw IOException("Gemini 流式响应为空")
                 if (!resp.isSuccessful) {

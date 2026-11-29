@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.ProviderDescriptorRegistry
 import com.aitts.v2.model.TtsProviderConfig
+import com.aitts.v2.reader.ReaderTtsState
 import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.model.ReaderTtsChunkMode
 import com.aitts.v2.ui.theme.InkPaperCard
@@ -37,7 +39,9 @@ fun ReaderTtsSheet(
     activeProvider: TtsProviderConfig,
     providers: List<TtsProviderConfig>,
     readerSettings: ReaderSettings,
-    isPlayingOrSynthesizing: Boolean,
+    ttsState: ReaderTtsState,
+    isSessionForBook: Boolean,
+    savedBookmarkLabel: String?,
     sleepActive: Boolean,
     sleepRemainingSec: Int,
     floatingSubtitleEnabled: Boolean,
@@ -47,6 +51,10 @@ fun ReaderTtsSheet(
     onSetSleepTimer: (Int) -> Unit,
     onToggleSubtitle: (Boolean) -> Unit,
     onUpdateReaderSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onPrevChunk: () -> Unit,
+    onTogglePause: () -> Unit,
+    onNextChunk: () -> Unit,
+    onResumeBookmark: () -> Unit,
     onStopTts: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -125,8 +133,19 @@ fun ReaderTtsSheet(
                 TtsToggleLine("悬浮实时字幕", floatingSubtitleEnabled, onToggleSubtitle)
             }
 
-            if (isPlayingOrSynthesizing) {
+            if (isSessionForBook) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onPrevChunk, enabled = ttsState.canSkipPrev, modifier = Modifier.weight(1f)) { Text("上一句") }
+                    Button(onClick = onTogglePause, modifier = Modifier.weight(1f)) {
+                        Text(if (ttsState.isPaused) "继续" else "暂停")
+                    }
+                    OutlinedButton(onClick = onNextChunk, enabled = ttsState.canSkipNext, modifier = Modifier.weight(1f)) { Text("下一句") }
+                }
                 OutlinedButton(onClick = onStopTts, modifier = Modifier.fillMaxWidth()) { Text("停止当前听书") }
+            } else if (!savedBookmarkLabel.isNullOrBlank()) {
+                Button(onClick = onResumeBookmark, modifier = Modifier.fillMaxWidth()) {
+                    Text("继续上次听书 ($savedBookmarkLabel)")
+                }
             }
         }
     }

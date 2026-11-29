@@ -261,7 +261,8 @@ class LibrarySyncEngine(
             val tmp = support.safeTempFile("push", l.name)
             try {
                 localSync.copyNodeToTempFile(l, tmp)
-                remoteUpload(l.name, tmp, null).getOrThrow()
+                val existingId = action.existingRemoteId ?: plan.remoteFileIdsByName[l.name.lowercase()]
+                remoteUpload(l.name, tmp, existingId).getOrThrow()
                 pushed++
             } catch (t: Throwable) {
                 errors.add("推送 ${l.name}: ${t.message}")

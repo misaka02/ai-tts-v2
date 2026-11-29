@@ -2,6 +2,7 @@ package com.aitts.v2.engine.provider
 
 import com.aitts.v2.engine.audio.PcmFrameAligner
 import com.aitts.v2.engine.network.HttpClientManager
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
@@ -78,7 +79,7 @@ class OpenAiCompatibleProvider(
             val format = if (cfg.audioFormat.equals("wav", ignoreCase = true)) "wav" else "mp3"
             val httpReq = buildSpeechRequest(cfg, apiKey, request.text, format)
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     if (!resp.isSuccessful) {
@@ -103,7 +104,7 @@ class OpenAiCompatibleProvider(
         val aligner = PcmFrameAligner()
         val collector = ByteArrayOutputStream()
 
-        runCatching {
+        suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                 val body = resp.body ?: throw IOException("流式响应体为空")
                 if (!resp.isSuccessful) {
@@ -143,7 +144,7 @@ class OpenAiCompatibleProvider(
             .addHeader("Authorization", "Bearer ${credentials.apiKey.trim()}")
             .build()
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val arr = HttpCallSupport.json.decodeFromString<JsonObject>(resp.body?.string().orEmpty())["data"]?.jsonArray
@@ -171,7 +172,7 @@ class OpenAiCompatibleProvider(
                 .url(resolveApiSubPath(config.baseUrl, sub))
                 .addHeader("Authorization", "Bearer $apiKey")
                 .build()
-            val parsed = runCatching {
+            val parsed = suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                     if (!resp.isSuccessful) return@executeTracked emptyList()
                     parseVoiceArray(resp.body?.string().orEmpty())

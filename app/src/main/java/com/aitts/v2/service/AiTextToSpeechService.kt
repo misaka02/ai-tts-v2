@@ -38,8 +38,8 @@ class AiTextToSpeechService : TextToSpeechService() {
     private val activeSessionId = AtomicReference<String?>(null)
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS) {
-            container.logger.warn("AUDIO", "失去系统音频焦点，停止朗读")
+        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            container.logger.warn("AUDIO", "失去系统音频焦点 ($change)，停止朗读")
             onStop()
         }
     }
@@ -123,8 +123,8 @@ class AiTextToSpeechService : TextToSpeechService() {
             allProviders = container.preferences.providersFlow.value,
             rules = container.preferences.rulesFlow.value,
             credentialsLookup = { id -> container.preferences.getCredentials(id) },
-            systemSpeed = mapReaderScale(request.speechRate, 0.25f, 3.0f),
-            systemPitch = mapReaderScale(request.pitch, 0.5f, 2.0f),
+            systemSpeed = mapSystemTtsScale(request.speechRate, 0.25f, 3.0f),
+            systemPitch = mapSystemTtsScale(request.pitch, 0.5f, 2.0f),
             fadeGainProvider = { container.sleepTimer.getFadeVolumeFactor() }
         )
 
@@ -194,7 +194,8 @@ class AiTextToSpeechService : TextToSpeechService() {
         val list = mutableListOf<Voice>()
         val active = container.preferences.getActiveProvider()
         for (p in container.preferences.providersFlow.value) {
-            val v = Voice(p.name.ifBlank { p.id }, Locale.CHINESE, Voice.QUALITY_VERY_HIGH, Voice.LATENCY_NORMAL, false, setOf(p.id))
+            val locale = inferLocaleForVoice(p.voiceId)
+            val v = Voice(p.name.ifBlank { p.id }, locale, Voice.QUALITY_VERY_HIGH, Voice.LATENCY_NORMAL, false, setOf(p.id))
             if (p.id == active.id) list.add(0, v) else list.add(v)
         }
         for (v in PresetVoices.edgeVoices) {
@@ -202,6 +203,18 @@ class AiTextToSpeechService : TextToSpeechService() {
             list.add(Voice(v.id, loc, Voice.QUALITY_VERY_HIGH, Voice.LATENCY_NORMAL, false, setOf("edge")))
         }
         return list
+    }
+
+    private fun inferLocaleForVoice(voiceId: String): Locale {
+        val id = voiceId.trim().lowercase(Locale.ROOT)
+        return when {
+            id.startsWith("en-") || id.startsWith("en_") -> Locale.US
+            id.startsWith("ja-") || id.startsWith("ja_") -> Locale.JAPAN
+            id.startsWith("ko-") || id.startsWith("ko_") -> Locale.KOREA
+            id.startsWith("zh-tw") || id.startsWith("zh_tw") -> Locale.TRADITIONAL_CHINESE
+            id.startsWith("zh-hk") || id.startsWith("zh_hk") -> Locale.forLanguageTag("zh-HK")
+            else -> Locale.CHINESE
+        }
     }
 
     override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String =
@@ -228,12 +241,6 @@ class AiTextToSpeechService : TextToSpeechService() {
         return active
     }
 
-    private fun mapReaderScale(raw: Int, min: Float, max: Float): Float = when {
-        raw <= 0 || raw == 10 || raw == 100 -> 1.0f
-        raw in 1..30 -> (raw / 10.0f).coerceIn(min, max)
-        else -> (raw / 100.0f).coerceIn(min, max)
-    }
-
     private fun requestFocus() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
@@ -252,4 +259,9 @@ class AiTextToSpeechService : TextToSpeechService() {
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         focusRequest = null
     }
+}
+
+internal fun mapSystemTtsScale(raw: Int, min: Float, max: Float): Float = when {
+    raw <= 0 || raw == 100 -> 1.0f
+    else -> (raw / 100.0f).coerceIn(min, max)
 }

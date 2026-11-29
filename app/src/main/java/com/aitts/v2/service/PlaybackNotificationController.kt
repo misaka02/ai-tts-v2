@@ -135,7 +135,7 @@ object PlaybackNotificationController {
         }
     }
 
-    private fun ensureChannel(context: Context) {
+    internal fun ensureChannel(context: Context) {
         val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
             val ch = NotificationChannel(CHANNEL_ID, "AI TTS 后台朗读", NotificationManager.IMPORTANCE_LOW).apply {

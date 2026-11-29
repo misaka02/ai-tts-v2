@@ -22,9 +22,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private val Context.appDataStore: DataStore<Preferences> by preferencesDataStore(name = "aitts_v2_prefs")
 
@@ -34,10 +37,13 @@ private val Context.appDataStore: DataStore<Preferences> by preferencesDataStore
 class AppPreferencesRepository(
     private val context: Context,
     private val secretStore: SecretStore,
-    private val httpManager: HttpClientManager
+    private val httpManager: HttpClientManager,
+    private val onActiveProviderSwitched: ((TtsProviderConfig) -> Unit)? = null
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeMutex = Mutex()
+    private val pendingWrites = ConcurrentHashMap<Preferences.Key<String>, String>()
 
     private val _settingsFlow = MutableStateFlow(GlobalSettings())
     val settingsFlow: StateFlow<GlobalSettings> = _settingsFlow.asStateFlow()
@@ -94,6 +100,7 @@ class AppPreferencesRepository(
             if (p.id == id && !p.enabled) p.copy(enabled = true) else p
         }
         saveProviders(updated)
+        onActiveProviderSwitched?.invoke(getActiveProvider())
     }
 
     fun saveProviders(providers: List<TtsProviderConfig>) {
@@ -151,6 +158,7 @@ class AppPreferencesRepository(
         if (_settingsFlow.value.activeProviderId == id) {
             val nextActive = remaining.firstOrNull { it.enabled }?.id ?: remaining.firstOrNull()?.id.orEmpty()
             updateSettings(_settingsFlow.value.copy(activeProviderId = nextActive))
+            onActiveProviderSwitched?.invoke(getActiveProvider())
         }
     }
 
@@ -182,8 +190,20 @@ class AppPreferencesRepository(
     }
 
     private fun persist(key: Preferences.Key<String>, value: String) {
+        pendingWrites[key] = value
         scope.launch {
-            context.appDataStore.edit { prefs -> prefs[key] = value }
+            writeMutex.withLock {
+                if (pendingWrites.isEmpty()) return@withLock
+                val snapshot = LinkedHashMap<Preferences.Key<String>, String>()
+                for (entry in pendingWrites.entries) {
+                    val v = entry.value
+                    if (pendingWrites.remove(entry.key, v)) snapshot[entry.key] = v
+                }
+                if (snapshot.isEmpty()) return@withLock
+                context.appDataStore.edit { prefs ->
+                    snapshot.forEach { (k, v) -> prefs[k] = v }
+                }
+            }
         }
     }
 

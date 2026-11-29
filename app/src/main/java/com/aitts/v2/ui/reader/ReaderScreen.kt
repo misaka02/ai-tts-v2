@@ -80,7 +80,7 @@ fun ReaderScreen(
     val chapter = state.chapter
     val index = state.index
     val pub = state.readiumPublication
-    val activeTtsForBook = ttsState.bookId == book?.id && (ttsState.isPlaying || ttsState.isSynthesizing)
+    val activeTtsForBook = ttsState.bookId == book?.id && ttsState.isSessionActive
     val activeTtsBlock = if (activeTtsForBook && ttsState.chapterIndex == chapter?.chapterIndex) ttsState.activeBlockIndex else -1
 
     val showJumpBackChip by remember(activeTtsBlock, chapter) {
@@ -254,11 +254,12 @@ fun ReaderScreen(
                 val showMiniTts = activeTtsForBook && !state.showChrome && state.activeSheet == null
                 if (showMiniTts && !state.autoScrollActive) {
                     ReaderMiniTtsBar(
-                        ttsState = ttsState,
-                        speed = activeProvider.speed,
+                        ttsState = ttsState, speed = activeProvider.speed,
+                        onPrev = viewModel.ttsSearch::skipPrev, onTogglePause = viewModel.ttsSearch::togglePauseResume,
+                        onNext = viewModel.ttsSearch::skipNext,
                         onCycleSpeed = { viewModel.ttsSearch.updateActiveVoice(speed = nextMiniTtsSpeed(activeProvider.speed)) },
                         onOpenConsole = { viewModel.openSheet(ReaderSheet.TTS) },
-                        onStop = viewModel::togglePlayPause,
+                        onStop = viewModel.ttsSearch::stopTts,
                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 34.dp)
                     )
                 }
@@ -283,11 +284,8 @@ fun ReaderScreen(
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
                     val isBookmarked = isBookmarkMatched(
-                        book.bookmarks,
-                        state.currentChapterIndex,
-                        state.currentLocatorJson,
-                        state.currentProgression,
-                        state.visibleBlockIndex
+                        book.bookmarks, state.currentChapterIndex, state.currentLocatorJson,
+                        state.currentProgression, state.visibleBlockIndex
                     )
                     ReaderTopBar(
                         bookTitle = book.title,
@@ -316,6 +314,7 @@ fun ReaderScreen(
                         bookProgression = state.currentProgression,
                         isPlaying = ttsState.bookId == book.id && ttsState.isPlaying,
                         isSynthesizing = ttsState.bookId == book.id && ttsState.isSynthesizing,
+                        isPaused = ttsState.bookId == book.id && ttsState.isPaused,
                         chromeBg = chromeBg,
                         chromeText = colors.text,
                         onPrevChapter = { viewModel.stepChapter(-1) },

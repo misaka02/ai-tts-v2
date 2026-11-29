@@ -60,7 +60,7 @@ class BookLibraryRepository(context: Context) {
     }
 
     fun updateProgress(bookId: String, chapterIndex: Int, blockIndex: Int, totalChapters: Int, charOffset: Int = 0) {
-        mutateBook(bookId) { existing ->
+        mutateBook(bookId, deferredDisk = true) { existing ->
             val now = System.currentTimeMillis()
             existing.copy(
                 lastReadAt = now,
@@ -77,7 +77,7 @@ class BookLibraryRepository(context: Context) {
     }
 
     fun updateReadiumProgress(bookId: String, chapterIndex: Int, locatorJson: String, totalProgression: Float, totalChapters: Int) {
-        mutateBook(bookId) { existing ->
+        mutateBook(bookId, deferredDisk = true) { existing ->
             val now = System.currentTimeMillis()
             existing.copy(
                 lastReadAt = now,
@@ -148,15 +148,26 @@ class BookLibraryRepository(context: Context) {
     @Volatile
     private var pendingSettingsFuture: java.util.concurrent.ScheduledFuture<*>? = null
 
+    @Volatile
+    private var pendingBooksFuture: java.util.concurrent.ScheduledFuture<*>? = null
+
+    @Volatile
+    private var booksDirty: Boolean = false
+
+    @Volatile
+    private var settingsDirty: Boolean = false
+
     fun updateSettings(settings: ReaderSettings) {
         synchronized(writeLock) {
             _settingsFlow.value = settings
+            settingsDirty = true
             pendingSettingsFuture?.cancel(false)
             pendingSettingsFuture = settingsWriteExecutor.schedule(
                 {
-                    val snapshot = _settingsFlow.value
                     synchronized(writeLock) {
-                        writeAtomic(settingsFile, json.encodeToString(snapshot))
+                        if (!settingsDirty) return@synchronized
+                        settingsDirty = false
+                        writeAtomic(settingsFile, json.encodeToString(_settingsFlow.value))
                     }
                 },
                 200L,
@@ -165,29 +176,64 @@ class BookLibraryRepository(context: Context) {
         }
     }
 
-    internal fun mutateBook(bookId: String, transform: (BookRecord) -> BookRecord) {
+    fun flushPendingWrites() {
+        synchronized(writeLock) {
+            pendingBooksFuture?.cancel(false)
+            pendingBooksFuture = null
+            if (booksDirty) {
+                booksDirty = false
+                writeAtomic(libraryFile, json.encodeToString(_booksFlow.value))
+            }
+            pendingSettingsFuture?.cancel(false)
+            pendingSettingsFuture = null
+            if (settingsDirty) {
+                settingsDirty = false
+                writeAtomic(settingsFile, json.encodeToString(_settingsFlow.value))
+            }
+        }
+    }
+
+    internal fun mutateBook(bookId: String, deferredDisk: Boolean = false, transform: (BookRecord) -> BookRecord) {
         synchronized(writeLock) {
             val current = _booksFlow.value
             val idx = current.indexOfFirst { it.id == bookId }
             if (idx < 0) return
             val mutable = current.toMutableList()
             mutable[idx] = transform(current[idx])
-            commitBooks(mutable)
+            commitBooks(mutable, deferredDisk)
         }
     }
 
     internal fun updateAllBooks(transform: (List<BookRecord>) -> List<BookRecord>?) {
         synchronized(writeLock) {
-            transform(_booksFlow.value)?.let { commitBooks(it) }
+            transform(_booksFlow.value)?.let { commitBooks(it, deferredDisk = false) }
         }
     }
 
-    private fun commitBooks(books: List<BookRecord>) {
+    private fun commitBooks(books: List<BookRecord>, deferredDisk: Boolean = false) {
         val sorted = books.sortedWith(
             compareByDescending<BookRecord> { it.isPinned }.thenByDescending { maxOf(it.lastReadAt, it.addedAt) }
         )
         _booksFlow.value = sorted
-        writeAtomic(libraryFile, json.encodeToString(sorted))
+        pendingBooksFuture?.cancel(false)
+        if (deferredDisk) {
+            booksDirty = true
+            pendingBooksFuture = settingsWriteExecutor.schedule(
+                {
+                    synchronized(writeLock) {
+                        if (!booksDirty) return@synchronized
+                        booksDirty = false
+                        writeAtomic(libraryFile, json.encodeToString(_booksFlow.value))
+                    }
+                },
+                1500L,
+                java.util.concurrent.TimeUnit.MILLISECONDS
+            )
+        } else {
+            pendingBooksFuture = null
+            booksDirty = false
+            writeAtomic(libraryFile, json.encodeToString(sorted))
+        }
     }
 
     private fun loadBooksFromDisk(): List<BookRecord> {

@@ -23,10 +23,17 @@ data class ReaderTtsState(
     val activeBlockIndex: Int = -1,
     val activeSentenceText: String = "",
     val highlightAnchor: String = "",
+    val providerName: String = "",
     val isSynthesizing: Boolean = false,
     val isPlaying: Boolean = false,
+    val isPaused: Boolean = false,
+    val canSkipPrev: Boolean = false,
+    val canSkipNext: Boolean = false,
     val errorMessage: String? = null
-)
+) {
+    val isSessionActive: Boolean
+        get() = isPlaying || isSynthesizing || isPaused
+}
 
 data class BookTtsChunk(
     val chapterIndex: Int,

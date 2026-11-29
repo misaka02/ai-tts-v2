@@ -37,8 +37,8 @@ jobs:
       - name: Architecture Guard
         run: python scripts/check_architecture.py
 
-      - name: Detekt, Unit Tests & Lint
-        run: ./gradlew detekt :core-model:test :core-engine:test :app:testCloudDebugUnitTest :app:lintCloudDebug --no-daemon
+      - name: Quality Gate & Full Flavor Unit Tests
+        run: ./gradlew qualityGate :app:testFullDebugUnitTest --no-daemon
 
       - name: Decode Release Keystore (if configured)
         id: keystore

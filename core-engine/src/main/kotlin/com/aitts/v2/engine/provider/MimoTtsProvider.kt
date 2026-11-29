@@ -3,6 +3,7 @@ package com.aitts.v2.engine.provider
 import com.aitts.v2.engine.audio.PcmFrameAligner
 import com.aitts.v2.engine.network.HttpClientManager
 import com.aitts.v2.engine.network.SseReader
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
 import com.aitts.v2.model.ProviderCredentials
@@ -80,7 +81,7 @@ class MimoTtsProvider(
             .addHeader("api-key", credentials.apiKey.trim())
             .build()
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val root = HttpCallSupport.json.decodeFromString<JsonObject>(resp.body?.string().orEmpty())
@@ -104,7 +105,7 @@ class MimoTtsProvider(
             val format = if (cfg.audioFormat.contains("wav", ignoreCase = true)) "wav" else "mp3"
             val httpReq = buildRequest(cfg, apiKey, request.text, stream = false, format = format)
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
@@ -142,7 +143,7 @@ class MimoTtsProvider(
         val aligner = PcmFrameAligner()
         val collector = ByteArrayOutputStream()
 
-        runCatching {
+        suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                 val body = resp.body ?: throw IOException("MiMo 流式响应为空")
                 if (!resp.isSuccessful) {

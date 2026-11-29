@@ -12,6 +12,7 @@ import com.aitts.v2.engine.provider.ProviderSynthesisRequest
 import com.aitts.v2.engine.provider.SynthesizedAudio
 import com.aitts.v2.engine.provider.TtsProviderRegistry
 import com.aitts.v2.engine.text.TextPipeline
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.GlobalSettings
 import com.aitts.v2.model.ProviderCredentials
 import com.aitts.v2.model.ReplacementRule
@@ -221,7 +222,7 @@ class SynthesisOrchestrator(
         input: SynthesisInput,
         sessionId: String,
         targetRate: Int = 24000
-    ): Result<ByteArray> = runCatching {
+    ): Result<ByteArray> = suspendRunCatching {
         val cfg = SynthesisHelpers.resolveSpeedAndPitch(activeConfig, input)
         val audio = fetchBatch(text, cfg, creds, input, sessionId).getOrThrow()
         val pcm24k = audioPipeline.decodeToStandardPcm(audio.bytes, audio.sampleRate, targetRate).getOrThrow()
@@ -263,9 +264,12 @@ class SynthesisOrchestrator(
 
         if (input.settings.autoFallbackOnFailure) {
             SynthesisHelpers.findFallbackProvider(cfg, input)?.let { fbCfg ->
-                logger.warn("FALLBACK", "主引擎失败，降级至 ${fbCfg.name}", lastError?.message, sessionId = sessionId)
-                val fbCreds = input.credentialsLookup(fbCfg.id)
-                val fbRes = registry.get(fbCfg.type).synthesize(ProviderSynthesisRequest(text, fbCfg, fbCreds, sessionId))
+                val resolvedFb = SynthesisHelpers.resolveSpeedAndPitch(fbCfg, input)
+                logger.warn("FALLBACK", "主引擎失败，降级至 ${resolvedFb.name}", lastError?.message, sessionId = sessionId)
+                val fbCreds = input.credentialsLookup(resolvedFb.id)
+                val fbRes = registry.get(resolvedFb.type).synthesize(
+                    ProviderSynthesisRequest(text, resolvedFb, fbCreds, sessionId)
+                )
                 if (fbRes.isSuccess) return fbRes
             }
         }

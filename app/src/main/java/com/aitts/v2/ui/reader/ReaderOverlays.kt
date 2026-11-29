@@ -7,12 +7,14 @@ import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aitts.v2.model.GlobalSettings
 import com.aitts.v2.model.TtsProviderConfig
 import com.aitts.v2.reader.ReaderTtsState
@@ -98,6 +100,7 @@ fun ReaderModalHost(
 ) {
     val context = LocalContext.current
     val curBook = state.book
+    val savedTtsMark by viewModel.ttsSearch.savedBookmarkFlow.collectAsStateWithLifecycle()
     val totalChaps = state.readiumPublication?.readingOrder?.size ?: state.index?.chapters?.size ?: 1
     if (curBook != null) {
         val tocChapters = if (state.readiumToc.isNotEmpty()) state.readiumToc else state.index?.chapters.orEmpty()
@@ -144,7 +147,11 @@ fun ReaderModalHost(
                 activeProvider = activeProvider,
                 providers = providers,
                 readerSettings = readerSettings,
-                isPlayingOrSynthesizing = ttsState.bookId == curBook.id && (ttsState.isPlaying || ttsState.isSynthesizing),
+                ttsState = ttsState,
+                isSessionForBook = ttsState.bookId == curBook.id && ttsState.isSessionActive,
+                savedBookmarkLabel = savedTtsMark?.takeIf { it.bookId == curBook.id }?.let {
+                    it.chapterTitle.ifBlank { "第 ${it.chapterIndex + 1} 章" }
+                },
                 sleepActive = sleepActive,
                 sleepRemainingSec = sleepSec,
                 floatingSubtitleEnabled = globalSettings.isFloatingSubtitleEnabled,
@@ -154,6 +161,10 @@ fun ReaderModalHost(
                 onSetSleepTimer = viewModel.ttsSearch::setSleepTimer,
                 onToggleSubtitle = { viewModel.ttsSearch.toggleFloatingSubtitle(context, it) },
                 onUpdateReaderSettings = viewModel::updateReaderSettings,
+                onPrevChunk = viewModel.ttsSearch::skipPrev,
+                onTogglePause = viewModel.ttsSearch::togglePauseResume,
+                onNextChunk = viewModel.ttsSearch::skipNext,
+                onResumeBookmark = { viewModel.openSheet(null); viewModel.ttsSearch.resumeSavedBookmark() },
                 onStopTts = viewModel.ttsSearch::stopTts,
                 onDismiss = { viewModel.openSheet(null) }
             )

@@ -23,7 +23,6 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,10 +47,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aitts.v2.reader.BookNotesExporter
-import com.aitts.v2.reader.ReaderTtsState
 import com.aitts.v2.reader.model.BookRecord
 
 @Composable
@@ -146,49 +143,6 @@ fun ReaderBookInfoDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
     )
-}
-
-@Composable
-fun ReaderMiniTtsBar(
-    ttsState: ReaderTtsState,
-    speed: Float,
-    onCycleSpeed: () -> Unit,
-    onOpenConsole: () -> Unit,
-    onStop: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                Icons.Outlined.GraphicEq,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = ttsState.activeSentenceText.ifBlank { if (ttsState.isSynthesizing) "准备朗读..." else "正在听书" },
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onCycleSpeed) { Text("${"%.2f".format(speed)}×") }
-            TextButton(onClick = onOpenConsole) { Text("控制台") }
-            IconButton(onClick = onStop, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Outlined.Stop, contentDescription = "停止听书", modifier = Modifier.size(18.dp))
-            }
-        }
-    }
 }
 
 @Composable

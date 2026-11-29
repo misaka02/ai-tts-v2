@@ -1,6 +1,7 @@
 package com.aitts.v2.engine.provider
 
 import com.aitts.v2.engine.network.HttpClientManager
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
@@ -80,7 +81,7 @@ class AzureTtsProvider(
                 .addHeader("User-Agent", "AiTtsEngineV2")
                 .build()
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     if (!resp.isSuccessful) {
@@ -106,7 +107,7 @@ class AzureTtsProvider(
             .build()
 
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val arr = HttpCallSupport.json.decodeFromString<JsonArray>(resp.body?.string().orEmpty())

@@ -5,15 +5,16 @@ import com.aitts.v2.di.AppContainer
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.ProviderDescriptorRegistry
 import com.aitts.v2.permission.PermissionHelper
+import com.aitts.v2.reader.SavedTtsBookmark
 import com.aitts.v2.reader.model.BookIndex
 import com.aitts.v2.reader.model.BookRecord
 import com.aitts.v2.reader.model.BookSearchHit
-import com.aitts.v2.reader.model.ChapterContent
 import com.aitts.v2.reader.parser.BookFormatRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,6 +31,8 @@ internal class ReaderTtsSearchHelper(
 ) {
     private var lastSyncedTtsChapter = -1
     private var searchJob: Job? = null
+
+    val savedBookmarkFlow: StateFlow<SavedTtsBookmark?> = container.readerTts.savedBookmarkFlow
 
     fun resetSyncedChapter(chapIdx: Int) {
         lastSyncedTtsChapter = chapIdx
@@ -98,7 +101,7 @@ internal class ReaderTtsSearchHelper(
                     container.readerTts.clearError()
                 }
             }
-            if (tts.bookId != bookId || (!tts.isPlaying && !tts.isSynthesizing)) {
+            if (tts.bookId != bookId || !tts.isSessionActive) {
                 lastSyncedTtsChapter = -1
                 return@collect
             }
@@ -144,7 +147,31 @@ internal class ReaderTtsSearchHelper(
         if (enabled) container.subtitleOverlay.show() else container.subtitleOverlay.hide()
     }
 
+    fun togglePauseResume() = container.readerTts.togglePauseResume()
+    fun skipPrev() = container.readerTts.skipRelative(-1)
+    fun skipNext() = container.readerTts.skipRelative(1)
     fun stopTts() = container.readerTts.stop()
+
+    fun resumeSavedBookmark() {
+        val mark = savedBookmarkFlow.value?.takeIf { it.bookId == bookId } ?: return
+        val st = state.value
+        val record = st.book ?: return
+        val index = st.index ?: return
+        val chapIdx = mark.chapterIndex.coerceIn(0, (index.chapters.size - 1).coerceAtLeast(0))
+        val ref = index.chapters.getOrNull(chapIdx) ?: return
+        val smartRuby = container.bookLibrary.settingsFlow.value.ttsSmartRubyReading
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val file = container.bookLibrary.bookFile(record)
+                val parser = BookFormatRegistry.parserFor(record.format)
+                if (parser is com.aitts.v2.reader.parser.EpubBookParser) parser.loadChapter(file, ref, smartRuby)
+                else parser.loadChapter(file, ref)
+            }
+            lastSyncedTtsChapter = chapIdx
+            container.readerTts.startReading(record, index, loaded, mark.blockIndex.coerceAtLeast(0))
+        }
+    }
+
     fun selectProvider(providerId: String) = container.preferences.setActiveProviderId(providerId)
     fun setSleepTimer(minutes: Int) =
         if (minutes <= 0) container.sleepTimer.stop() else container.sleepTimer.start(minutes)

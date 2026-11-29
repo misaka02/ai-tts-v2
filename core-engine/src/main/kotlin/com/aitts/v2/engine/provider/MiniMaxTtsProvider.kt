@@ -3,6 +3,7 @@ package com.aitts.v2.engine.provider
 import com.aitts.v2.engine.audio.PcmFrameAligner
 import com.aitts.v2.engine.network.HttpClientManager
 import com.aitts.v2.engine.network.SseReader
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
@@ -72,7 +73,7 @@ class MiniMaxTtsProvider(
             val sampleRate = if (cfg.sampleRate > 0) cfg.sampleRate else 32000
             val httpReq = buildRequest(cfg, apiKey, request.text, stream = false, format = format, sampleRate = sampleRate)
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bodyStr = String(resp.body?.bytes() ?: ByteArray(0), Charsets.UTF_8)
                     if (!resp.isSuccessful) {
@@ -107,7 +108,7 @@ class MiniMaxTtsProvider(
         val aligner = PcmFrameAligner()
         val collector = ByteArrayOutputStream()
 
-        runCatching {
+        suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                 val body = resp.body ?: throw IOException("MiniMax 流式响应为空")
                 if (!resp.isSuccessful) {
@@ -149,7 +150,7 @@ class MiniMaxTtsProvider(
             .build()
 
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val root = HttpCallSupport.json.decodeFromString<JsonObject>(resp.body?.string().orEmpty())

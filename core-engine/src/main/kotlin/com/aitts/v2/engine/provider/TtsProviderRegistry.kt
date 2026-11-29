@@ -31,6 +31,10 @@ class TtsProviderRegistry(
     }
 
     fun get(type: ProviderType): TtsProvider = providers[type] ?: providers.getValue(ProviderType.EDGE_TTS)
+
+    fun releaseOfflineResources() {
+        providers[ProviderType.OFFLINE_SHERPA]?.releaseResources()
+    }
 }
 
 private class StubOfflineProvider : TtsProvider {

@@ -20,6 +20,7 @@ import com.aitts.v2.engine.offline.OfflineModelInstaller
 import com.aitts.v2.engine.provider.DiscoveryDiskCache
 import com.aitts.v2.engine.provider.TtsProviderRegistry
 import com.aitts.v2.engine.synthesis.SynthesisOrchestrator
+import com.aitts.v2.model.ProviderType
 import com.aitts.v2.offline.PlatformOfflineBackend
 import com.aitts.v2.reader.BookImageExportHelper
 import com.aitts.v2.reader.BookImportManager
@@ -34,8 +35,12 @@ import com.aitts.v2.reader.ReaderTtsController
 import com.aitts.v2.reader.WebDavRepository
 import com.aitts.v2.service.FloatingSubtitleOverlay
 import com.aitts.v2.service.SleepTimerController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -44,11 +49,19 @@ import java.io.File
 class AppContainer(context: Context) {
 
     private val appContext = context.applicationContext
+    private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val logger = EngineLogger(externalSink = { line -> Log.d("AiTtsV2", line) })
     val httpManager = HttpClientManager()
     val secretStore = SecretStore(appContext)
-    val preferences = AppPreferencesRepository(appContext, secretStore, httpManager)
+    val preferences = AppPreferencesRepository(
+        context = appContext,
+        secretStore = secretStore,
+        httpManager = httpManager,
+        onActiveProviderSwitched = { next ->
+            if (next.type != ProviderType.OFFLINE_SHERPA) releaseOfflineBackendAsync()
+        }
+    )
     val backupManager = BackupManager(preferences, secretStore)
     val quoteRepository = QuoteRepository(httpManager)
 
@@ -139,4 +152,15 @@ class AppContainer(context: Context) {
         subtitleOverlay = subtitleOverlay,
         onBeforeStart = { stopHubPreviewCallback?.invoke() }
     )
+
+    fun releaseOfflineBackendAsync() {
+        maintenanceScope.launch { providerRegistry.releaseOfflineResources() }
+    }
+
+    fun onLowMemoryTrim() {
+        maintenanceScope.launch {
+            providerRegistry.releaseOfflineResources()
+            bookLibrary.flushPendingWrites()
+        }
+    }
 }

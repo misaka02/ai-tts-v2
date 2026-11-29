@@ -2,6 +2,7 @@ package com.aitts.v2.engine.provider
 
 import com.aitts.v2.engine.manifest.RemoteManifestRepository
 import com.aitts.v2.engine.network.HttpClientManager
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
@@ -9,6 +10,7 @@ import com.aitts.v2.model.ProviderCredentials
 import com.aitts.v2.model.ProviderType
 import com.aitts.v2.model.TtsProviderConfig
 import com.aitts.v2.model.VoiceModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,8 +49,7 @@ class EdgeTtsProvider(
         supportsVoiceDiscovery = true
     )
 
-    private val trustedToken = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private val winEpoch = 11644473600.0
+    private val trustedToken = TRUSTED_TOKEN
     private val voicePattern = Pattern.compile("^([a-z]{2,})-([A-Z]{2,})-(.+Neural)$")
 
     override suspend fun fetchVoices(
@@ -105,7 +106,9 @@ class EdgeTtsProvider(
                 } else {
                     Result.failure(IOException("Edge TTS synthesis timed out or returned empty audio"))
                 }
-            } catch (e: Exception) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Throwable) {
                 Result.failure(e)
             } finally {
                 httpManager.unregisterWebSocket(request.sessionId, ws)
@@ -119,7 +122,7 @@ class EdgeTtsProvider(
             val url = "$host/consumer/speech/synthesize/readaloud/voices/list?trustedclienttoken=$trustedToken"
             val req = Request.Builder().url(url).addHeader("User-Agent", EDGE_UA).build()
             var fromRemote = false
-            val fetched = runCatching {
+            val fetched = suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                     if (!resp.isSuccessful) return@executeTracked emptyList()
                     val body = resp.body?.string().orEmpty()
@@ -253,17 +256,21 @@ class EdgeTtsProvider(
         return sdf.format(Date())
     }
 
-    private fun generateSecMsGec(): String {
-        var ticks = (System.currentTimeMillis() / 1000.0) + winEpoch
-        ticks -= ticks % 300.0
-        ticks *= 10_000_000.0
-        val raw = "${ticks.toLong()}$trustedToken"
-        val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.US_ASCII))
-        return hash.joinToString("") { "%02X".format(it) }
-    }
+    private fun generateSecMsGec(): String = computeSecMsGec(System.currentTimeMillis() / 1000L, trustedToken)
 
     companion object {
         private const val EDGE_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+        private const val WIN_EPOCH_SECONDS = 11_644_473_600L
+        internal const val TRUSTED_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+
+        internal fun computeSecMsGec(unixEpochSeconds: Long, token: String = TRUSTED_TOKEN): String {
+            val winSec = unixEpochSeconds + WIN_EPOCH_SECONDS
+            val roundedSec = winSec - (winSec % 300L)
+            val ticks = roundedSec * 10_000_000L
+            val raw = "$ticks$token"
+            val hash = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.US_ASCII))
+            return hash.joinToString("") { "%02X".format(it) }
+        }
     }
 }

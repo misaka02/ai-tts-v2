@@ -1,6 +1,7 @@
 package com.aitts.v2.engine.provider
 
 import com.aitts.v2.engine.network.HttpClientManager
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.PresetVoices
 import com.aitts.v2.model.ProviderCapabilities
@@ -78,7 +79,7 @@ class FishAudioTtsProvider(
                 .addHeader("Content-Type", "application/json")
                 .build()
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, httpReq) { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     if (!resp.isSuccessful) {
@@ -103,7 +104,7 @@ class FishAudioTtsProvider(
             .addHeader("Authorization", "Bearer $apiKey")
             .build()
         var fromRemote = false
-        val fetched = runCatching {
+        val fetched = suspendRunCatching {
             HttpCallSupport.executeTracked(httpManager, "", req) { resp ->
                 if (!resp.isSuccessful) return@executeTracked emptyList()
                 val root = HttpCallSupport.json.decodeFromString<JsonObject>(resp.body?.string().orEmpty())

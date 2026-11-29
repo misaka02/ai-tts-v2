@@ -1,0 +1,162 @@
+INFO         | Android emulator version 37.1.11.0 (build_id 15917651) (CL:N/A)
+INFO         | Graphics backend: gfxstream
+INFO         | Found systemPath C:\Users\s1356\scoop\apps\android-clt\current\system-images\android-34\google_apis\x86_64\
+INFO         | Increasing RAM size to 2560MB
+INFO         | IPv4 server found: 198.18.0.1
+INFO         | Ignore IPv6 address: 700a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 700a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 700a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 9013:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 9013:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 9013:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: e019:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: e019:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: e019:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 7821:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 7821:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 7821:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 829:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 829:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 829:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: b030:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: b030:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: b030:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: a836:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: a836:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: a836:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 2844:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 2844:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 2844:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 484c:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 484c:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 484c:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 6854:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 6854:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 6854:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 685a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 685a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 685a:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 4860:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 4860:123f:3a02:0:f002:123f:3a02:0
+INFO         | Ignore IPv6 address: 4860:123f:3a02:0:f002:123f:3a02:0
+INFO         | Guest GLES Driver: Auto (ext controls)
+INFO         | emuglConfig_get_vulkan_hardware_gpu_support_info: Found physical GPU 'NVIDIA GeForce RTX 4050 Laptop GPU', type: VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, apiVersion: 1.4.351, driverVersion: 617.14
+
+INFO         | emuglConfig_get_vulkan_hardware_gpu_support_info: Found physical GPU 'AMD Radeon(TM) Graphics', type: VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, apiVersion: 1.4.315, driverVersion: 2.0.353
+
+INFO         | emuglConfig_init: vulkan_mode_selected:host gles_mode_selected:host
+INFO         | Checking system compatibility:
+INFO         |   Checking: hasCompatibleHypervisor
+INFO         |      Ok: Hypervisor compatibility to run avd: `pixel_34` are met
+INFO         |   Checking: hasSufficientSystem
+INFO         |      Ok: System requirements to run avd: `pixel_34` are met
+INFO         |   Checking: hasSufficientHwGpu
+INFO         |      Ok: Hardware GPU requirements to run avd: `pixel_34` are passed
+INFO         |   Checking: hasSufficientDiskSpace
+INFO         |      Ok: Disk space requirements to run avd: `pixel_34` are met
+INFO         | Critical: Failed to load opengl32sw (找不到指定的模块。) (:0, )
+INFO         | Warning: Software OpenGL failed. Falling back to system OpenGL. (:0, )
+INFO         | Storing crashdata in: C:\Users\s1356\AppData\Local\Temp\\AndroidEmulator\emu-crash-37.1.11.db, detection is enabled for process: 60552
+INFO         | Initializing gfxstream backend
+INFO         | startOpenglesRendererImpl: gpu info
+INFO         | GPU #1
+  Make: 1002
+  Model: AMD Radeon(TM) Graphics
+  Device ID: 15bf
+
+INFO         | Disabling implicit Vulkan layers to avoid compatibility issues. Set VK_LOADER_LAYERS_DISABLE manually to disable this behavior.
+INFO         | SharedLibrary::open for [C:\Users\s1356\AppData\Local\Android\Sdk\emulator\qemu\windows-x86_64\lib64\vulkan\vulkan-1.dll]
+INFO         | SharedLibrary::open for [C:\Users\s1356\AppData\Local\Android\Sdk\emulator\lib64\vulkan\vulkan-1.dll]
+INFO         | Added library: C:\Users\s1356\AppData\Local\Android\Sdk\emulator\lib64\vulkan\vulkan-1.dll
+INFO         | Selecting Vulkan device: NVIDIA GeForce RTX 4050 Laptop GPU, Version: 1.4.351
+INFO         | Using Vulkan externalMemoryMode: OpaqueWin32 for VkEmulation
+INFO         | Initializing VkEmulation features:
+INFO         |     glInteropSupported: true
+INFO         |     useDeferredCommands: true
+INFO         |     createResourceWithRequirements: true
+INFO         |     useVulkanComposition: false
+INFO         |     useVulkanNativeSwapchain: false
+INFO         |     enable guestRenderDoc: false
+INFO         |     ASTC LDR emulation mode: Gpu
+INFO         |     enable ETC2 emulation: true
+INFO         |     enable Ycbcr emulation: false
+INFO         |     guestVulkanOnly: false
+INFO         |     useDedicatedAllocations: false
+INFO         |     guestVulkanMaxApiVersion: 1.3.0
+INFO         |     enableProtectedMemoryEmulation: false
+INFO         | Graphics Adapter Vendor Google (NVIDIA Corporation)
+INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (NVIDIA GeForce RTX 4050 Laptop GPU/PCIe/SSE2)
+INFO         | Graphics API Version OpenGL ES 3.0 (4.5.0 NVIDIA 617.14)
+INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_OVR_multiview2 GL_EXT_multiview_texture_multisample GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 GL_EXT_texture_buffer 
+INFO         | Graphics Device Extensions N/A
+INFO         | Disabling sparse binding feature support
+INFO         | Sending adb public key [QAAAAPU0iJGjKAAWPY9/TBExfCAFF0aZbHkvUtB1WB9rMGB+kllU9rL8z2IBVpRx2P3vNoE7M2x1+tvD94glFMw3cN0Iw+b+yToedHSGHLqPSs4PN5d5nVz+aDcQZTMQk+vy9YnzyIjONHQEZk2BEIOUAWGIIbP5RhJLl45f0mkUgM9JLvbcJTBZ1xuAoiaCi7De31X9UJpGtiWQpsROsIVTLEJ+OefqpE2iZKKCwQQ7iudFhURMWr+FEnhFsEiJ1qMlbB2SbC78FUVh1YZLIgK7Ebq1oOB6iElf8i1Z/q2LjfRZpijjEGfmSFQp7NuDxrR7mO+SKvt6LYmQDB14UG51n0odXK7DEVXPbgHKJw1b/SnCpsNVPoXmc4uCEMnTEAAesQieTwA23MUWce8ebHC55OSjWRkdCD9KgrynOqfiXL55iDb25VCwSFOu9fXCvw+J6acswWW7cpps4dZciB+dwlHrIcB/mKSBV0ZyehMLHL8lBq+IjtHTt8OUPh1yCEGJx8Fb0Nx0Jjnd+JwHh5Q/UNndH7sJVj6k4w8XQcwyIRjMVmktnH2/+Bh6XwuLZ2gnh2qYk5Nz/09WyQRfyudmuUPJnv8zK7/R5HqVS2sHBdL4NKcPH0H4b5csBTJHkBkeGUhpTMxkRN6gflvFC4azFuGkygbJH90JmkVDpP91e6F22WLxFAEAAQA= @unknown]
+INFO         | Userspace boot properties:
+INFO         |   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+INFO         |   androidboot.dalvik.vm.heapsize=576m
+INFO         |   androidboot.debug.hwui.renderer=skiagl
+INFO         |   androidboot.hardware=ranchu
+INFO         |   androidboot.hardware.gltransport=pipe
+INFO         |   androidboot.hardware.vulkan=ranchu
+INFO         |   androidboot.logcat=*:V
+INFO         |   androidboot.opengles.version=196609
+INFO         |   androidboot.qemu=1
+INFO         |   androidboot.qemu.adb.pubkey=QAAAAPU0iJGjKAAWPY9/TBExfCAFF0aZbHkvUtB1WB9rMGB+kllU9rL8z2IBVpRx2P3vNoE7M2x1+tvD94glFMw3cN0Iw+b+yToedHSGHLqPSs4PN5d5nVz+aDcQZTMQk+vy9YnzyIjONHQEZk2BEIOUAWGIIbP5RhJLl45f0mkUgM9JLvbcJTBZ1xuAoiaCi7De31X9UJpGtiWQpsROsIVTLEJ+OefqpE2iZKKCwQQ7iudFhURMWr+FEnhFsEiJ1qMlbB2SbC78FUVh1YZLIgK7Ebq1oOB6iElf8i1Z/q2LjfRZpijjEGfmSFQp7NuDxrR7mO+SKvt6LYmQDB14UG51n0odXK7DEVXPbgHKJw1b/SnCpsNVPoXmc4uCEMnTEAAesQieTwA23MUWce8ebHC55OSjWRkdCD9KgrynOqfiXL55iDb25VCwSFOu9fXCvw+J6acswWW7cpps4dZciB+dwlHrIcB/mKSBV0ZyehMLHL8lBq+IjtHTt8OUPh1yCEGJx8Fb0Nx0Jjnd+JwHh5Q/UNndH7sJVj6k4w8XQcwyIRjMVmktnH2/+Bh6XwuLZ2gnh2qYk5Nz/09WyQRfyudmuUPJnv8zK7/R5HqVS2sHBdL4NKcPH0H4b5csBTJHkBkeGUhpTMxkRN6gflvFC4azFuGkygbJH90JmkVDpP91e6F22WLxFAEAAQA= @unknown
+INFO         |   androidboot.qemu.avd_name=pixel_34
+INFO         |   androidboot.qemu.camera_hq_edge_processing=0
+INFO         |   androidboot.qemu.camera_protocol_ver=1
+INFO         |   androidboot.qemu.cpuvulkan.version=4206592
+INFO         |   androidboot.qemu.gltransport.drawFlushInterval=800
+INFO         |   androidboot.qemu.gltransport.name=pipe
+INFO         |   androidboot.qemu.hwcodec.avcdec=2
+INFO         |   androidboot.qemu.hwcodec.hevcdec=2
+INFO         |   androidboot.qemu.hwcodec.vpxdec=2
+INFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+INFO         |   androidboot.qemu.skin=1080x2400
+INFO         |   androidboot.qemu.virtiowifi=1
+INFO         |   androidboot.qemu.vsync=60
+INFO         |   androidboot.serialno=EMULATOR37X1X11X0
+INFO         |   androidboot.vbmeta.digest=451e57ed688ff746d2c636d52169ade253e2bc5bb30a5c3ff23679ca15d3bcd3
+INFO         |   androidboot.vbmeta.hash_alg=sha256
+INFO         |   androidboot.vbmeta.size=6656
+INFO         |   androidboot.veritymode=enforcing
+WHPX on Windows 10.0.22631 detected.
+Windows Hypervisor Platform accelerator is operational
+
+--- STDERR ---
+netsimd I 11-29 03:58:14.213 external/netsim+/rust/daemon/src\rust_main.rs:93 - netsim artifacts path: "C:\\Users\\s1356\\AppData\\Local\\Temp\\netsimd"
+netsimd I 11-29 03:58:14.214 external/netsim+/rust/daemon/src\rust_main.rs:96 - NetsimdArgs {
+    fd_startup_str: None,
+    no_cli_ui: true,
+    no_web_ui: true,
+    pcap: false,
+    disable_address_reuse: false,
+    hci_port: None,
+    connector_instance: None,
+    instance: None,
+    logtostderr: false,
+    dev: false,
+    forward_host_mdns: false,
+    vsock: None,
+    config: None,
+    host_dns: Some(
+        "198.18.0.1,fdfe:dcba:9876::2",
+    ),
+    http_proxy: None,
+    wifi_tap: None,
+    wifi: None,
+    test_beacons: false,
+    no_test_beacons: false,
+    no_shutdown: false,
+    verbose: false,
+    version: false,
+    debug: DebugArgs {
+        debug_no_traffic: false,
+        debug_no_network: false,
+        debug_no_wmedium: false,
+        debug_no_mdns_wmedium: false,
+        debug_no_guest_to_host_mdns: false,
+    },
+    rssi: None,
+}
+

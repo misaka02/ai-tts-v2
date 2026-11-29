@@ -1,6 +1,7 @@
 package com.aitts.v2.engine.provider
 
 import com.aitts.v2.engine.network.HttpClientManager
+import com.aitts.v2.engine.util.suspendRunCatching
 import com.aitts.v2.model.ProviderCapabilities
 import com.aitts.v2.model.ProviderCredentials
 import com.aitts.v2.model.ProviderType
@@ -78,7 +79,7 @@ class CustomHttpProvider(
                 builder.get()
             }
 
-            runCatching {
+            suspendRunCatching {
                 HttpCallSupport.executeTracked(httpManager, request.sessionId, builder.build()) { resp ->
                     val bytes = resp.body?.bytes() ?: ByteArray(0)
                     val contentType = resp.header("Content-Type").orEmpty()

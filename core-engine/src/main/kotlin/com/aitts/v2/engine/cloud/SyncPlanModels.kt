@@ -24,7 +24,8 @@ data class SyncDeleteCandidate(
 )
 
 data class SyncFileAction(
-    val node: CloudFileNode
+    val node: CloudFileNode,
+    val existingRemoteId: String? = null
 )
 
 data class SyncPlan(
@@ -36,7 +37,8 @@ data class SyncPlan(
     val toPush: List<SyncFileAction> = emptyList(),
     val pendingLocalDeletes: List<SyncDeleteCandidate> = emptyList(),
     val pendingRemoteDeletes: List<SyncDeleteCandidate> = emptyList(),
-    val stateNode: CloudFileNode? = null
+    val stateNode: CloudFileNode? = null,
+    val remoteFileIdsByName: Map<String, String> = emptyMap()
 ) {
     val hasDeletions: Boolean
         get() = pendingLocalDeletes.isNotEmpty() || pendingRemoteDeletes.isNotEmpty()
@@ -116,7 +118,8 @@ object SyncPlanBuilder {
             toPush = toPush,
             pendingLocalDeletes = pendingLocalDeletes,
             pendingRemoteDeletes = pendingRemoteDeletes,
-            stateNode = stateNode
+            stateNode = stateNode,
+            remoteFileIdsByName = remoteFiles.associate { it.name.lowercase() to it.id }
         )
     }
 

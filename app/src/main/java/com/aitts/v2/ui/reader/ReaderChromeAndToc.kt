@@ -132,6 +132,7 @@ fun ReaderBottomBar(
     bookProgression: Float,
     isPlaying: Boolean,
     isSynthesizing: Boolean,
+    isPaused: Boolean = false,
     chromeBg: Color,
     chromeText: Color,
     onPrevChapter: () -> Unit,
@@ -208,6 +209,11 @@ fun ReaderBottomBar(
                             Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("暂停")
+                        }
+                        isPaused -> {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("继续")
                         }
                         else -> {
                             Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
