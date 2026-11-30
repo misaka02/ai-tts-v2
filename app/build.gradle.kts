@@ -27,8 +27,8 @@ android {
         applicationId = "com.aitts.engine"
         minSdk = 26
         targetSdk = 34
-        versionCode = 202
-        versionName = "2.9.0-pre.1"
+        versionCode = 203
+        versionName = "2.10.0-pre.1"
 
         buildConfigField("String", "GDRIVE_DEFAULT_CLIENT_ID", buildSecretField("AITTS_GDRIVE_CLIENT_ID", "aitts.gdrive.clientId"))
 

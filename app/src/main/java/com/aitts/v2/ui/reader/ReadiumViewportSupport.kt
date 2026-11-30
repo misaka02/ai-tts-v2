@@ -176,6 +176,32 @@ internal fun handleEpubTapZone(
 
 internal fun toHexRgb(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 
+internal fun resolveReadiumChapterTitle(
+    publication: org.readium.r2.shared.publication.Publication,
+    chapterIndex: Int,
+    locator: org.readium.r2.shared.publication.Locator
+): String {
+    locator.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val targetPath = locator.href.toString().substringBefore('#').trimStart('/')
+    val flatToc = buildList<org.readium.r2.shared.publication.Link> {
+        fun walk(links: List<org.readium.r2.shared.publication.Link>) {
+            for (l in links) {
+                add(l)
+                if (l.children.isNotEmpty()) walk(l.children)
+            }
+        }
+        walk(publication.tableOfContents)
+    }
+    val tocTitle = flatToc.firstOrNull { link ->
+        val path = link.href.toString().substringBefore('#').trimStart('/')
+        (path == targetPath || targetPath.endsWith("/$path") || path.endsWith("/$targetPath")) &&
+            !link.title.isNullOrBlank()
+    }?.title?.trim()
+    if (!tocTitle.isNullOrBlank()) return tocTitle
+    return publication.readingOrder.getOrNull(chapterIndex)?.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: "第 ${chapterIndex + 1} 章"
+}
+
 internal fun buildSelectionActionCallback(
     context: Context,
     scope: CoroutineScope,

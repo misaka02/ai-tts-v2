@@ -62,7 +62,34 @@ class ReadiumCssOverrideInjectorTest {
         assertFalse(css.contains("font-family:"))
         assertFalse(css.contains("letter-spacing:"))
         assertFalse(css.contains("text-indent:"))
+        assertTrue(css.contains("writing-mode: horizontal-tb !important"))
+        assertTrue(css.contains("max-width: 100% !important"))
         assertTrue(css.contains("invert(100%) !important"))
         assertTrue(css.contains("h1, h2, h3, h4, h5, h6 { color: #FAF8F4; }"))
+    }
+
+    @Test
+    fun `inject script performs idempotent CSS update and EBPAJ vrtl-hltr normalization`() {
+        val horizJs = ReadiumCssOverrideInjector.buildInjectScript(
+            css = "body { color: #111; }",
+            hasCustomFont = false,
+            fontToken = "",
+            scriptConvertMode = 0,
+            verticalText = false
+        )
+        assertTrue(horizJs.contains("st.textContent !== nextCss"))
+        assertTrue(horizJs.contains("querySelectorAll('.vrtl')"))
+        assertTrue(horizJs.contains("el.classList.add('hltr')"))
+        assertTrue(horizJs.contains("el.dataset.aittsVrtl = '1'"))
+
+        val vertJs = ReadiumCssOverrideInjector.buildInjectScript(
+            css = "body { color: #111; }",
+            hasCustomFont = false,
+            fontToken = "",
+            scriptConvertMode = 0,
+            verticalText = true
+        )
+        assertTrue(vertJs.contains("data-aitts-vrtl=\"1\""))
+        assertTrue(vertJs.contains("rel.classList.add('vrtl')"))
     }
 }

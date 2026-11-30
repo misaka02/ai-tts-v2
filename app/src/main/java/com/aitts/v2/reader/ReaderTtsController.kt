@@ -106,7 +106,9 @@ class ReaderTtsController(
         pausedByAudioFocus = fromAudioFocus
         pausedFlow.value = true
         previewPlayer.pause()
-        _stateFlow.update { it.copy(isPaused = true, isPlaying = false, isSynthesizing = false) }
+        _stateFlow.update {
+            it.copy(isPaused = true, pausedByAudioFocus = fromAudioFocus, isPlaying = false, isSynthesizing = false)
+        }
         persistBookmark(cur.bookId, cur.chapterIndex, cur.activeBlockIndex, cur.chapterTitle)
         bookLibrary.flushPendingWrites()
     }
@@ -117,7 +119,7 @@ class ReaderTtsController(
         pausedByAudioFocus = false
         pausedFlow.value = false
         previewPlayer.resume()
-        _stateFlow.update { it.copy(isPaused = false, isPlaying = true) }
+        _stateFlow.update { it.copy(isPaused = false, pausedByAudioFocus = false, isPlaying = true) }
     }
 
     fun resumeIfPausedByFocus() {
@@ -164,7 +166,7 @@ class ReaderTtsController(
         }
         _stateFlow.update {
             if (clearBookContext) ReaderTtsState()
-            else it.copy(isSynthesizing = false, isPlaying = false, isPaused = false, errorMessage = null)
+            else it.copy(isSynthesizing = false, isPlaying = false, isPaused = false, pausedByAudioFocus = false, errorMessage = null)
         }
         return previous
     }
@@ -249,24 +251,26 @@ class ReaderTtsController(
             nextChapIdx = ReaderTtsQueueHelper.fillUpcomingChapters(
                 queue, cursor + lookahead + 1, parser, bookFile, index, nextChapIdx, liveReader, preferences.rulesFlow.value, liveGlobal
             )
+            val allProviders = preferences.providersFlow.value
             val input = SynthesisInput(
-                "", liveGlobal, liveProvider, preferences.providersFlow.value, preferences.rulesFlow.value,
+                "", liveGlobal, liveProvider, allProviders, preferences.rulesFlow.value,
                 credentialsLookup = { preferences.getCredentials(it) }, fadeGainProvider = { sleepTimer.getFadeVolumeFactor() }
             )
             ReaderTtsQueueHelper.enqueueLookahead(
                 workScope, queue, cursor, lookahead, prefetched, orchestrator, liveProvider,
-                preferences.getCredentials(liveProvider.id), input, sessionId, TARGET_RATE
+                allProviders, liveReader, input, sessionId, TARGET_RATE
             )
 
             val canNext = cursor + 1 < queue.size || (liveReader.autoNextChapterOnTts && nextChapIdx < index.chapters.size)
             val chunk = queue[cursor]
-            onChunkStarting(record, index.chapters.size, chunk, liveProvider.name, prefetched[cursor] == null, cursor > 0, canNext)
+            val chunkProvider = ReaderTtsQueueHelper.resolveChunkProvider(chunk, liveProvider, allProviders, liveReader)
+            onChunkStarting(record, index.chapters.size, chunk, chunkProvider.name, prefetched[cursor] == null, cursor > 0, canNext)
             coroutineScope {
                 val chunkJob = launch {
-                    val creds = ReaderTtsChunker.rotateCredentials(preferences.getCredentials(liveProvider.id), cursor)
+                    val creds = ReaderTtsChunker.rotateCredentials(preferences.getCredentials(chunkProvider.id), cursor)
                     val gain = sleepTimer.getFadeVolumeFactor().coerceIn(0f, 1.0f)
                     ReaderTtsQueueHelper.playSingleChunk(
-                        chunk, liveProvider, creds, input, gain, sessionId, prefetched.remove(cursor),
+                        chunk, chunkProvider, creds, input, gain, sessionId, prefetched.remove(cursor),
                         orchestrator, previewPlayer, { generation == generationCounter.get() }, ::markPlayingIfNeeded
                     )
                 }

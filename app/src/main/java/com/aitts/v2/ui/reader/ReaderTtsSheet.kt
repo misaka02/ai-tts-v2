@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.ProviderDescriptorRegistry
 import com.aitts.v2.model.TtsProviderConfig
+import com.aitts.v2.reader.AudiobookExportState
 import com.aitts.v2.reader.ReaderTtsState
 import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.model.ReaderTtsChunkMode
@@ -45,6 +47,7 @@ fun ReaderTtsSheet(
     sleepActive: Boolean,
     sleepRemainingSec: Int,
     floatingSubtitleEnabled: Boolean,
+    exportState: AudiobookExportState = AudiobookExportState(),
     onSelectProvider: (String) -> Unit,
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
@@ -55,6 +58,8 @@ fun ReaderTtsSheet(
     onTogglePause: () -> Unit,
     onNextChunk: () -> Unit,
     onResumeBookmark: () -> Unit,
+    onExportChapterAudio: () -> Unit = {},
+    onCancelExportAudio: () -> Unit = {},
     onStopTts: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -113,6 +118,16 @@ fun ReaderTtsSheet(
             }
 
             TtsChunkingCard(readerSettings = readerSettings, onUpdateReaderSettings = onUpdateReaderSettings)
+
+            TtsDialogueAndExportCard(
+                activeProvider = activeProvider,
+                providers = providers,
+                readerSettings = readerSettings,
+                exportState = exportState,
+                onUpdateReaderSettings = onUpdateReaderSettings,
+                onExportChapterAudio = onExportChapterAudio,
+                onCancelExportAudio = onCancelExportAudio
+            )
 
             InkPaperCard(padding = 14.dp) {
                 Text(
@@ -196,6 +211,64 @@ private fun TtsChunkingCard(
         }
         TtsToggleLine("轻小说注音智能朗读 (<ruby> 符号读注释)", readerSettings.ttsSmartRubyReading) { on ->
             onUpdateReaderSettings { it.copy(ttsSmartRubyReading = on) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TtsDialogueAndExportCard(
+    activeProvider: TtsProviderConfig,
+    providers: List<TtsProviderConfig>,
+    readerSettings: ReaderSettings,
+    exportState: AudiobookExportState,
+    onUpdateReaderSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onExportChapterAudio: () -> Unit,
+    onCancelExportAudio: () -> Unit
+) {
+    val enabledProviders = providers.filter { it.enabled }
+    InkPaperCard(padding = 14.dp) {
+        Text("对话分声线与章节导出", style = MaterialTheme.typography.labelMedium)
+        TtsToggleLine("旁白 / 对话分声线朗读 (「」/“”)", readerSettings.ttsDialogueSplitEnabled) { on ->
+            onUpdateReaderSettings { it.copy(ttsDialogueSplitEnabled = on) }
+        }
+        if (readerSettings.ttsDialogueSplitEnabled) {
+            Text(
+                "旁白固定使用上方主引擎 (${activeProvider.name})；请选择引号内对白使用的声线：",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                enabledProviders.forEach { item ->
+                    FilterChip(
+                        selected = item.id == readerSettings.ttsDialogueProviderId,
+                        onClick = { onUpdateReaderSettings { it.copy(ttsDialogueProviderId = item.id) } },
+                        label = { Text(if (item.id == activeProvider.id) "${item.name} (同主声线)" else item.name) }
+                    )
+                }
+            }
+        }
+        if (exportState.isExporting) {
+            Text(
+                exportState.statusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (exportState.totalChunks > 0) {
+                LinearProgressIndicator(
+                    progress = { (exportState.completedChunks.toFloat() / exportState.totalChunks).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            OutlinedButton(onClick = onCancelExportAudio, modifier = Modifier.fillMaxWidth()) {
+                Text("取消章节音频导出")
+            }
+        } else {
+            OutlinedButton(onClick = onExportChapterAudio, modifier = Modifier.fillMaxWidth()) {
+                Text("导出当前章为有声书 (WAV 至 Downloads/AI-TTS)")
+            }
         }
     }
 }

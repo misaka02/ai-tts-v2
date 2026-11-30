@@ -62,7 +62,8 @@ class AppContainer(context: Context) {
             if (next.type != ProviderType.OFFLINE_SHERPA) releaseOfflineBackendAsync()
         }
     )
-    val backupManager = BackupManager(preferences, secretStore)
+    val bookLibrary = BookLibraryRepository(appContext)
+    val backupManager = BackupManager(preferences, secretStore, bookLibrary)
     val quoteRepository = QuoteRepository(httpManager)
 
     private val incomingTextChannel = Channel<String>(capacity = 16)
@@ -130,7 +131,6 @@ class AppContainer(context: Context) {
         )
     }
 
-    val bookLibrary = BookLibraryRepository(appContext)
     val bookImportManager = BookImportManager(appContext, bookLibrary)
     val readiumEngine = ReadiumEngine(appContext)
     val googleDriveClient = GoogleDriveClient(httpManager)

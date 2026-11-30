@@ -69,4 +69,23 @@ class CharsetDetectorTest {
         assertFalse(CharsetDetector.looksLikeBinary("第一章 中文正文章节\n内容文本。".toByteArray(Charsets.UTF_8)))
         assertFalse(CharsetDetector.looksLikeBinary("第一章 中文正文章节\n内容文本。".toByteArray(Charset.forName("GB18030"))))
     }
+
+    @Test
+    fun `detects Shift_JIS, Big5 and declared charset aliases accurately`() {
+        val sjisText = "ゴジラ S.P＜シンギュラポイント＞のプロローグです。少女は空を見上げた。"
+        val sjisBytes = sjisText.toByteArray(Charset.forName("Shift_JIS"))
+        assertEquals("Shift_JIS", CharsetDetector.detect(sjisBytes).charset.name())
+
+        val big5Text = "這是一本繁體中文輕小說，我們在台北車站附近書局見面。"
+        val big5Bytes = big5Text.toByteArray(Charset.forName("Big5"))
+        assertEquals("Big5", CharsetDetector.detect(big5Bytes).charset.name())
+
+        val sjisMetaHtml = "<html><head><meta charset=\"sjis\"/></head><body><p>テスト</p></body></html>"
+            .toByteArray(Charset.forName("Shift_JIS"))
+        assertEquals("Shift_JIS", CharsetDetector.detectMarkup(sjisMetaHtml).charset.name())
+
+        val cp950Xml = "<?xml version=\"1.0\" encoding=\"cp950\"?><p>繁體測試</p>"
+            .toByteArray(Charset.forName("Big5"))
+        assertEquals("Big5", CharsetDetector.detectMarkup(cp950Xml).charset.name())
+    }
 }

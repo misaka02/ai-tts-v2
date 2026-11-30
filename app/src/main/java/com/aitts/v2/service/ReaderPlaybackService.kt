@@ -141,6 +141,7 @@ class ReaderPlaybackService : Service() {
         } else {
             unregisterNoisyReceiver()
             releaseWakeLock()
+            if (state.isPaused && !state.pausedByAudioFocus) abandonAudioFocus()
         }
 
         updateMediaSession(state)
@@ -247,8 +248,12 @@ class ReaderPlaybackService : Service() {
             )
             .setOnAudioFocusChangeListener(focusListener)
             .build()
-        focusRequest = req
-        audioManager.requestAudioFocus(req)
+        val granted = audioManager.requestAudioFocus(req)
+        if (granted == AudioManager.AUDIOFOCUS_REQUEST_GRANTED || granted == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+            focusRequest = req
+        } else {
+            container.readerTts.pause(fromAudioFocus = true)
+        }
     }
 
     private fun abandonAudioFocus() {

@@ -5,16 +5,21 @@ import com.aitts.v2.di.AppContainer
 import com.aitts.v2.model.AcousticMapper
 import com.aitts.v2.model.ProviderDescriptorRegistry
 import com.aitts.v2.permission.PermissionHelper
+import com.aitts.v2.reader.AudiobookExportState
+import com.aitts.v2.reader.BookAudiobookExporter
 import com.aitts.v2.reader.SavedTtsBookmark
 import com.aitts.v2.reader.model.BookIndex
 import com.aitts.v2.reader.model.BookRecord
 import com.aitts.v2.reader.model.BookSearchHit
+import com.aitts.v2.reader.model.ChapterRef
 import com.aitts.v2.reader.parser.BookFormatRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -31,6 +36,10 @@ internal class ReaderTtsSearchHelper(
 ) {
     private var lastSyncedTtsChapter = -1
     private var searchJob: Job? = null
+    private var exportJob: Job? = null
+
+    private val _exportStateFlow = MutableStateFlow(AudiobookExportState())
+    val exportStateFlow: StateFlow<AudiobookExportState> = _exportStateFlow.asStateFlow()
 
     val savedBookmarkFlow: StateFlow<SavedTtsBookmark?> = container.readerTts.savedBookmarkFlow
 
@@ -175,6 +184,62 @@ internal class ReaderTtsSearchHelper(
     fun selectProvider(providerId: String) = container.preferences.setActiveProviderId(providerId)
     fun setSleepTimer(minutes: Int) =
         if (minutes <= 0) container.sleepTimer.stop() else container.sleepTimer.start(minutes)
+
+    fun exportCurrentChapter(context: Context) {
+        if (_exportStateFlow.value.isExporting) return
+        val st = state.value
+        val record = st.book ?: return
+        val index = st.index ?: return
+        val chapterRef = resolveCurrentChapterRef(st, index) ?: return
+        exportJob = scope.launch {
+            try {
+                val res = BookAudiobookExporter.exportChapter(
+                    context = context,
+                    record = record,
+                    bookFile = container.bookLibrary.bookFile(record),
+                    chapterRef = chapterRef,
+                    readerSettings = container.bookLibrary.settingsFlow.value,
+                    preferences = container.preferences,
+                    orchestrator = container.orchestrator,
+                    onProgress = { prog -> _exportStateFlow.value = prog }
+                )
+                res.fold(
+                    onSuccess = { path -> state.update { it.copy(statusMessage = "章节有声书已导出: $path") } },
+                    onFailure = { err ->
+                        if (err !is CancellationException) {
+                            state.update { it.copy(statusMessage = "导出失败: ${err.message ?: "未知错误"}") }
+                        }
+                    }
+                )
+            } finally {
+                _exportStateFlow.value = AudiobookExportState()
+                exportJob = null
+            }
+        }
+    }
+
+    fun cancelExport() {
+        exportJob?.cancel()
+        exportJob = null
+        _exportStateFlow.value = AudiobookExportState()
+    }
+
+    private fun resolveCurrentChapterRef(st: ReaderUiState, index: BookIndex): ChapterRef? {
+        val pub = st.readiumPublication
+        if (pub != null) {
+            val loc = container.readiumEngine.parseLocator(st.currentLocatorJson)
+            val rawHref = loc?.href?.toString().orEmpty().substringBefore('#').trimStart('/')
+            if (rawHref.isNotBlank()) {
+                val byHref = index.chapters.firstOrNull {
+                    val c = it.locator.substringBefore('#').trimStart('/')
+                    c == rawHref || c.endsWith("/$rawHref") || rawHref.endsWith("/$c")
+                }
+                if (byHref != null) return byHref
+            }
+        }
+        val idx = st.currentChapterIndex.coerceIn(0, (index.chapters.size - 1).coerceAtLeast(0))
+        return index.chapters.getOrNull(idx)
+    }
 
     fun runBookSearch(query: String) {
         state.update { it.copy(searchQuery = query) }

@@ -27,6 +27,7 @@ data class ReaderTtsState(
     val isSynthesizing: Boolean = false,
     val isPlaying: Boolean = false,
     val isPaused: Boolean = false,
+    val pausedByAudioFocus: Boolean = false,
     val canSkipPrev: Boolean = false,
     val canSkipNext: Boolean = false,
     val errorMessage: String? = null
@@ -42,7 +43,8 @@ data class BookTtsChunk(
     val blockIndex: Int,
     val text: String,
     val highlightAnchor: String,
-    val endBlockIndex: Int = blockIndex
+    val endBlockIndex: Int = blockIndex,
+    val isDialogue: Boolean = false
 )
 
 /**
@@ -63,7 +65,8 @@ object ReaderTtsChunker {
         mode: ReaderTtsChunkMode,
         targetChars: Int,
         rules: List<ReplacementRule>,
-        globalSettings: GlobalSettings
+        globalSettings: GlobalSettings,
+        dialogueSplit: Boolean = false
     ): List<BookTtsChunk> {
         val maxChars = targetChars.coerceIn(80, 600)
         val speakable = blocks.mapNotNull { blk ->
@@ -73,12 +76,39 @@ object ReaderTtsChunker {
             if (clean.isBlank()) null else blk.index to clean
         }
         if (speakable.isEmpty()) return emptyList()
+        if (dialogueSplit) {
+            return buildDialogueSplitChunks(chapterIndex, chapterTitle, chapterHref, speakable, mode, maxChars)
+        }
 
         return when (mode) {
             ReaderTtsChunkMode.BY_SENTENCE -> splitAllBlocks(chapterIndex, chapterTitle, chapterHref, speakable, maxChars)
             ReaderTtsChunkMode.BY_PARAGRAPH -> splitOversizedBlocks(chapterIndex, chapterTitle, chapterHref, speakable, maxChars)
             ReaderTtsChunkMode.SMART_MERGE -> mergeShortBlocks(chapterIndex, chapterTitle, chapterHref, speakable, maxChars)
         }
+    }
+
+    private fun buildDialogueSplitChunks(
+        chapterIndex: Int,
+        chapterTitle: String,
+        chapterHref: String,
+        speakable: List<Pair<Int, String>>,
+        mode: ReaderTtsChunkMode,
+        maxChars: Int
+    ): List<BookTtsChunk> {
+        val out = mutableListOf<BookTtsChunk>()
+        for ((blkIdx, blockText) in speakable) {
+            val roles = ReaderDialogueSplitter.splitDialogueSegments(blockText)
+            val units = roles.ifEmpty { listOf(blockText to false) }
+            for ((segText, isDialogue) in units) {
+                val base = if (mode == ReaderTtsChunkMode.BY_SENTENCE) {
+                    splitAllBlocks(chapterIndex, chapterTitle, chapterHref, listOf(blkIdx to segText), maxChars)
+                } else {
+                    splitOversizedBlocks(chapterIndex, chapterTitle, chapterHref, listOf(blkIdx to segText), maxChars)
+                }
+                base.forEach { out.add(it.copy(isDialogue = isDialogue)) }
+            }
+        }
+        return out
     }
 
     private fun splitAllBlocks(
@@ -210,7 +240,7 @@ object ReaderTtsChunker {
             "${g.trimDeadSilence}|${g.isNumberNormalizationEnabled}"
 
     internal fun chunkFingerprint(r: ReaderSettings): String =
-        "${r.ttsChunkMode}|${r.ttsTargetChunkChars}|${r.ttsSmartRubyReading}"
+        "${r.ttsChunkMode}|${r.ttsTargetChunkChars}|${r.ttsSmartRubyReading}|${r.ttsDialogueSplitEnabled}|${r.ttsDialogueProviderId}"
 
     internal fun rebuildRemainingChapterQueue(
         queue: MutableList<BookTtsChunk>,
@@ -239,7 +269,8 @@ object ReaderTtsChunker {
             keepSameBlock.addAll(
                 buildChunks(
                     curChap, content.title, curRef.locator, content.blocks, nextStartBlock,
-                    readerSettings.ttsChunkMode, readerSettings.ttsTargetChunkChars, rules, globalSettings
+                    readerSettings.ttsChunkMode, readerSettings.ttsTargetChunkChars, rules, globalSettings,
+                    dialogueSplit = readerSettings.ttsDialogueSplitEnabled
                 )
             )
         }
@@ -266,7 +297,8 @@ object ReaderTtsChunker {
         return buildChunks(
             chapterIndex = content.chapterIndex, chapterTitle = content.title, chapterHref = ref.locator,
             blocks = content.blocks, startBlockIndex = 0, mode = readerSettings.ttsChunkMode,
-            targetChars = readerSettings.ttsTargetChunkChars, rules = rules, globalSettings = globalSettings
+            targetChars = readerSettings.ttsTargetChunkChars, rules = rules, globalSettings = globalSettings,
+            dialogueSplit = readerSettings.ttsDialogueSplitEnabled
         )
     }
 }

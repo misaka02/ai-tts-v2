@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -202,6 +203,18 @@ fun BookshelfScreen(
                     onImportClick = { picker.launch(importTypes) },
                     onOpenFileManager = onOpenFileManager
                 )
+            }
+        } else if (state.books.isEmpty()) {
+            item {
+                InkPaperCard(padding = 20.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text("正在扫描并导入书籍...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         } else if (state.isGridMode) {
             val rows = state.books.chunked(3)

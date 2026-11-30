@@ -114,8 +114,8 @@ fun ReadiumEpubViewport(
     var debouncedSettings by remember { mutableStateOf(readerSettings) }
     LaunchedEffect(readerSettings) { delay(90L); debouncedSettings = readerSettings }
 
-    val prefs = remember(debouncedSettings, appIsDark, appBgArgb, appTextArgb) {
-        readiumEngine.buildPreferences(debouncedSettings, appIsDark, appBgArgb, appTextArgb)
+    val prefs = remember(debouncedSettings, appIsDark, appBgArgb, appTextArgb, publication) {
+        readiumEngine.buildPreferences(debouncedSettings, appIsDark, appBgArgb, appTextArgb, publication)
     }
 
     suspend fun syncWebView(nav: EpubNavigatorFragment) {
@@ -124,7 +124,7 @@ fun ReadiumEpubViewport(
         val customPath = st.customFontPath.trim()
         val hasCustom = customPath.isNotBlank() && File(customPath).isFile
         val css = ReadiumCssOverrideInjector.buildOverrideCss(st, toHexRgb(cl.text.toArgb()), toHexRgb(cl.background.toArgb()), hasCustom)
-        val js = ReadiumCssOverrideInjector.buildInjectScript(css, hasCustom, customPath, st.scriptConvert.code)
+        val js = ReadiumCssOverrideInjector.buildInjectScript(css, hasCustom, customPath, st.scriptConvert.code, st.verticalText)
         runCatching { nav.evaluateJavascript(READER_INTERACTION_JS) }
         runCatching { nav.evaluateJavascript(js) }
     }
@@ -246,8 +246,7 @@ fun ReadiumEpubViewport(
             val chapIdx = readiumEngine.resolveChapterIndex(publication, loc)
             val totalProg = (loc.locations.totalProgression ?: 0.0).toFloat()
             val posIdx = loc.locations.position ?: 0
-            val title = loc.title?.takeIf { it.isNotBlank() }
-                ?: publication.readingOrder.getOrNull(chapIdx)?.title ?: "第 ${chapIdx + 1} 章"
+            val title = resolveReadiumChapterTitle(publication, chapIdx, loc)
             currentLocatorCb(chapIdx, loc.toJSON().toString(), totalProg, title, posIdx)
         }
     }

@@ -4,7 +4,6 @@ import com.aitts.v2.reader.model.ReaderFontFamily
 import com.aitts.v2.reader.model.ReaderImageFilter
 import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.model.ReaderTextAlign
-import org.json.JSONObject
 
 /**
  * Generates idempotent CSS + JS overrides injected into Readium WebViews to enforce typography controls
@@ -78,6 +77,12 @@ object ReadiumCssOverrideInjector {
     private fun appendLayoutAndFilterCss(sb: StringBuilder, settings: ReaderSettings) {
         if (settings.verticalText) {
             sb.append("html, body { writing-mode: vertical-rl !important; -webkit-writing-mode: vertical-rl !important; }\n")
+        } else {
+            sb.append(
+                "html, body, .vrtl, [class*=\"vrtl\"] " +
+                    "{ writing-mode: horizontal-tb !important; -webkit-writing-mode: horizontal-tb !important; }\n"
+            )
+            sb.append("img, svg, svg image { max-width: 100% !important; height: auto !important; }\n")
         }
         when (settings.nightImageFilter) {
             ReaderImageFilter.DARKEN ->
@@ -101,57 +106,110 @@ object ReadiumCssOverrideInjector {
         css: String,
         hasCustomFont: Boolean,
         fontToken: String,
-        scriptConvertMode: Int
+        scriptConvertMode: Int,
+        verticalText: Boolean = false
     ): String {
-        val quotedCss = JSONObject.quote(css)
-        val quotedToken = JSONObject.quote(fontToken)
+        val quotedCss = jsQuote(css)
+        val quotedToken = jsQuote(fontToken)
         return """
         (function() {
           var styleId = 'aitts-user-override';
           var st = document.getElementById(styleId);
+          var changed = false;
           if (!st) {
             st = document.createElement('style');
             st.id = styleId;
             (document.head || document.documentElement).appendChild(st);
+            changed = true;
           }
-          st.textContent = $quotedCss;
-
-          var needCustom = ${if (hasCustomFont) "true" else "false"};
-          var token = $quotedToken;
-          if (needCustom && window.__aittsFontToken !== token && window.AiTtsReaderBridge && window.AiTtsReaderBridge.getCustomFontBase64) {
-            try {
-              var b64 = window.AiTtsReaderBridge.getCustomFontBase64();
-              if (b64 && b64.length > 0) {
-                var bin = atob(b64);
-                var bytes = new Uint8Array(bin.length);
-                for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                var face = new FontFace('AiTtsCustomFont', bytes);
-                face.load().then(function(loaded) {
-                  document.fonts.add(loaded);
-                  window.__aittsFontToken = token;
-                });
-              }
-            } catch (e) {}
-          }
-
-          var mode = $scriptConvertMode;
-          if (window.__aittsScriptMode !== mode && document.body) {
-            window.__aittsScriptMode = mode;
-            if (window.AiTtsReaderBridge && window.AiTtsReaderBridge.convertScript) {
-              var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-              var node;
-              while ((node = walker.nextNode())) {
-                if (node.parentNode && (node.parentNode.tagName === 'SCRIPT' || node.parentNode.tagName === 'STYLE')) continue;
-                if (node.__aittsOrig === undefined) node.__aittsOrig = node.nodeValue;
-                if (mode === 0) {
-                  node.nodeValue = node.__aittsOrig;
-                } else {
-                  node.nodeValue = window.AiTtsReaderBridge.convertScript(node.__aittsOrig, mode);
-                }
-              }
-            }
+          var nextCss = $quotedCss;
+          if (st.textContent !== nextCss) { st.textContent = nextCss; changed = true; }
+          ${buildWritingModeNormalizeJs(verticalText)}
+          ${buildFontAndScriptJs(hasCustomFont, quotedToken, scriptConvertMode)}
+          if (changed && window.requestAnimationFrame) {
+            window.requestAnimationFrame(function() { window.dispatchEvent(new Event('resize')); });
           }
         })();
         """.trimIndent()
+    }
+
+    private fun buildWritingModeNormalizeJs(verticalText: Boolean): String = """
+        var wantVert = ${if (verticalText) "true" else "false"};
+        if (!wantVert) {
+          var vNodes = document.querySelectorAll('.vrtl');
+          for (var v = 0; v < vNodes.length; v++) {
+            var el = vNodes[v];
+            if (el.classList && el.classList.contains('vrtl')) {
+              el.dataset.aittsVrtl = '1';
+              el.classList.remove('vrtl');
+              el.classList.add('hltr');
+              changed = true;
+            }
+          }
+        } else {
+          var rNodes = document.querySelectorAll('[data-aitts-vrtl="1"]');
+          for (var r = 0; r < rNodes.length; r++) {
+            var rel = rNodes[r];
+            rel.classList.remove('hltr');
+            rel.classList.add('vrtl');
+            delete rel.dataset.aittsVrtl;
+            changed = true;
+          }
+        }
+    """.trimIndent()
+
+    private fun buildFontAndScriptJs(
+        hasCustomFont: Boolean,
+        quotedToken: String,
+        scriptConvertMode: Int
+    ): String = """
+        var needCustom = ${if (hasCustomFont) "true" else "false"};
+        var token = $quotedToken;
+        if (needCustom && window.__aittsFontToken !== token && window.AiTtsReaderBridge && window.AiTtsReaderBridge.getCustomFontBase64) {
+          try {
+            var b64 = window.AiTtsReaderBridge.getCustomFontBase64();
+            if (b64 && b64.length > 0) {
+              var bin = atob(b64);
+              var bytes = new Uint8Array(bin.length);
+              for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              var face = new FontFace('AiTtsCustomFont', bytes);
+              face.load().then(function(loaded) {
+                document.fonts.add(loaded);
+                window.__aittsFontToken = token;
+              });
+            }
+          } catch (e) {}
+        }
+        var mode = $scriptConvertMode;
+        if (window.__aittsScriptMode !== mode && document.body) {
+          window.__aittsScriptMode = mode;
+          if (window.AiTtsReaderBridge && window.AiTtsReaderBridge.convertScript) {
+            var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+            var node;
+            while ((node = walker.nextNode())) {
+              if (node.parentNode && (node.parentNode.tagName === 'SCRIPT' || node.parentNode.tagName === 'STYLE')) continue;
+              if (node.__aittsOrig === undefined) node.__aittsOrig = node.nodeValue;
+              node.nodeValue = mode === 0 ? node.__aittsOrig : window.AiTtsReaderBridge.convertScript(node.__aittsOrig, mode);
+            }
+          }
+          changed = true;
+        }
+    """.trimIndent()
+
+    private fun jsQuote(raw: String): String {
+        val sb = StringBuilder(raw.length + 16).append('"')
+        for (ch in raw) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\u2028' -> sb.append("\\u2028")
+                '\u2029' -> sb.append("\\u2029")
+                else -> if (ch.code < 0x20) sb.append("\\u%04x".format(ch.code)) else sb.append(ch)
+            }
+        }
+        return sb.append('"').toString()
     }
 }

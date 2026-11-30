@@ -229,7 +229,8 @@ class ReadiumEngine(context: Context) {
         settings: ReaderSettings,
         appIsDark: Boolean,
         appBgArgb: Int,
-        appTextArgb: Int
+        appTextArgb: Int,
+        publication: Publication? = null
     ): EpubPreferences {
         val (theme, bg, fg) = resolveEpubThemeColors(settings, appIsDark, appBgArgb, appTextArgb)
         val resolvedFont = when (settings.fontFamily) {
@@ -239,6 +240,8 @@ class ReadiumEngine(context: Context) {
         }
         val weightRatio = if (settings.fontWeight != 400) (settings.fontWeight / 400.0).coerceIn(0.5, 2.5) else null
         val indentEm = settings.effectiveIndentEm().toDouble().coerceIn(0.0, 3.0)
+        val langCode = publication?.metadata?.language?.code
+        val autoProgression = resolveAutoReadingProgression(settings.verticalText, langCode)
         return EpubPreferences(
             theme = theme,
             backgroundColor = bg,
@@ -263,7 +266,7 @@ class ReadiumEngine(context: Context) {
             readingProgression = when (settings.readingDirection) {
                 ReaderDirection.LTR -> ReadingProgression.LTR
                 ReaderDirection.RTL -> ReadingProgression.RTL
-                ReaderDirection.AUTO -> null
+                ReaderDirection.AUTO -> autoProgression
             },
             imageFilter = when (settings.nightImageFilter) {
                 ReaderImageFilter.DARKEN -> ImageFilter.DARKEN
@@ -324,5 +327,12 @@ class ReadiumEngine(context: Context) {
 
     companion object {
         private const val MAX_RESOURCE_BYTES = 32L * 1024 * 1024
+        private val RTL_LANG_PREFIXES = setOf("ar", "he", "iw", "fa", "ur", "ps", "yi")
+
+        fun resolveAutoReadingProgression(verticalText: Boolean, languageCode: String?): ReadingProgression {
+            if (verticalText) return ReadingProgression.RTL
+            val primary = languageCode?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_').orEmpty()
+            return if (primary in RTL_LANG_PREFIXES) ReadingProgression.RTL else ReadingProgression.LTR
+        }
     }
 }

@@ -91,7 +91,8 @@ object ReaderTtsQueueHelper {
         val queue = ArrayList(
             ReaderTtsChunker.buildChunks(
                 resolvedInit.chapterIndex, resolvedInit.title, initHref, resolvedInit.blocks,
-                startBlockIndex.coerceAtLeast(0), rs.ttsChunkMode, rs.ttsTargetChunkChars, rules, gs
+                startBlockIndex.coerceAtLeast(0), rs.ttsChunkMode, rs.ttsTargetChunkChars, rules, gs,
+                dialogueSplit = rs.ttsDialogueSplitEnabled
             )
         )
         var nextChapIdx = resolvedInit.chapterIndex + 1
@@ -119,6 +120,18 @@ object ReaderTtsQueueHelper {
         return nextIdx
     }
 
+    fun resolveChunkProvider(
+        chunk: BookTtsChunk,
+        activeProvider: TtsProviderConfig,
+        allProviders: List<TtsProviderConfig>,
+        rs: ReaderSettings
+    ): TtsProviderConfig {
+        if (!rs.ttsDialogueSplitEnabled || !chunk.isDialogue) return activeProvider
+        val dialogueId = rs.ttsDialogueProviderId.trim()
+        if (dialogueId.isEmpty() || dialogueId == activeProvider.id) return activeProvider
+        return allProviders.firstOrNull { it.id == dialogueId && it.enabled } ?: activeProvider
+    }
+
     fun enqueueLookahead(
         workScope: CoroutineScope,
         queue: List<BookTtsChunk>,
@@ -127,7 +140,8 @@ object ReaderTtsQueueHelper {
         prefetched: MutableMap<Int, Deferred<Result<ByteArray>>>,
         orchestrator: SynthesisOrchestrator,
         provider: TtsProviderConfig,
-        baseCreds: ProviderCredentials,
+        allProviders: List<TtsProviderConfig>,
+        readerSettings: ReaderSettings,
         input: SynthesisInput,
         sessionId: String,
         targetRate: Int
@@ -135,9 +149,10 @@ object ReaderTtsQueueHelper {
         val end = minOf(cursor + 1 + lookahead, queue.size)
         for (k in (cursor + 1) until end) {
             if (!prefetched.containsKey(k)) {
-                val creds = ReaderTtsChunker.rotateCredentials(baseCreds, k)
+                val targetProvider = resolveChunkProvider(queue[k], provider, allProviders, readerSettings)
+                val creds = ReaderTtsChunker.rotateCredentials(input.credentialsLookup(targetProvider.id), k)
                 prefetched[k] = workScope.async {
-                    orchestrator.synthesizeSegmentPcm(queue[k].text, provider, creds, input, sessionId, targetRate)
+                    orchestrator.synthesizeSegmentPcm(queue[k].text, targetProvider, creds, input, sessionId, targetRate)
                 }
             }
         }

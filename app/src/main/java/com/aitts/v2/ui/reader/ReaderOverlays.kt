@@ -101,6 +101,7 @@ fun ReaderModalHost(
     val context = LocalContext.current
     val curBook = state.book
     val savedTtsMark by viewModel.ttsSearch.savedBookmarkFlow.collectAsStateWithLifecycle()
+    val exportState by viewModel.ttsSearch.exportStateFlow.collectAsStateWithLifecycle()
     val totalChaps = state.readiumPublication?.readingOrder?.size ?: state.index?.chapters?.size ?: 1
     if (curBook != null) {
         val tocChapters = if (state.readiumToc.isNotEmpty()) state.readiumToc else state.index?.chapters.orEmpty()
@@ -155,6 +156,7 @@ fun ReaderModalHost(
                 sleepActive = sleepActive,
                 sleepRemainingSec = sleepSec,
                 floatingSubtitleEnabled = globalSettings.isFloatingSubtitleEnabled,
+                exportState = exportState,
                 onSelectProvider = viewModel.ttsSearch::selectProvider,
                 onSpeedChange = { viewModel.ttsSearch.updateActiveVoice(speed = it) },
                 onPitchChange = { viewModel.ttsSearch.updateActiveVoice(pitch = it) },
@@ -165,6 +167,8 @@ fun ReaderModalHost(
                 onTogglePause = viewModel.ttsSearch::togglePauseResume,
                 onNextChunk = viewModel.ttsSearch::skipNext,
                 onResumeBookmark = { viewModel.openSheet(null); viewModel.ttsSearch.resumeSavedBookmark() },
+                onExportChapterAudio = { viewModel.ttsSearch.exportCurrentChapter(context) },
+                onCancelExportAudio = viewModel.ttsSearch::cancelExport,
                 onStopTts = viewModel.ttsSearch::stopTts,
                 onDismiss = { viewModel.openSheet(null) }
             )

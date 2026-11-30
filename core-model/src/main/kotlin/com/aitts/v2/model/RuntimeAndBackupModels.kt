@@ -65,11 +65,13 @@ data class OfflineModelSpec(
 
 @Serializable
 data class BackupPayload(
-    val version: Int = 3,
+    val version: Int = 4,
     val settings: GlobalSettings,
     val providers: List<TtsProviderConfig>,
     val rules: List<ReplacementRule>,
-    val credentials: Map<String, ProviderCredentials> = emptyMap()
+    val credentials: Map<String, ProviderCredentials> = emptyMap(),
+    val readerSettingsJson: String? = null,
+    val libraryMetadataJson: String? = null
 )
 
 @Serializable

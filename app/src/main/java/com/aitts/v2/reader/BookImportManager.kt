@@ -10,6 +10,7 @@ import com.aitts.v2.reader.parser.BookFormatParser
 import com.aitts.v2.reader.parser.BookFormatRegistry
 import com.aitts.v2.reader.parser.CharsetDetector
 import com.aitts.v2.reader.parser.EpubBookParser
+import com.aitts.v2.reader.parser.EpubEncodingNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -105,19 +106,10 @@ class BookImportManager(
             val read = readUpTo(pb, header)
             if (read > 0) pb.unread(header, 0, read)
             val peekSlice = if (read == header.size) header else header.copyOf(read.coerceAtLeast(0))
-            val isZipMagic = peekSlice.size >= 4 &&
-                peekSlice[0] == 0x50.toByte() &&
-                peekSlice[1] == 0x4B.toByte() &&
-                peekSlice[2] == 0x03.toByte() &&
-                peekSlice[3] == 0x04.toByte()
-
-            val targetExt = when {
-                isZipMagic || ext == "epub" -> "epub"
-                ext in BookFormat.MARKDOWN.extensions -> "md"
-                ext in BookFormat.HTML.extensions -> "html"
-                else -> "txt"
+            if (hasMagicPrefix(peekSlice, 'R'.code, 'a'.code, 'r'.code, '!'.code)) {
+                throw IOException("该文件实际为 RAR 压缩包而非标准 EPUB，请先解压后再导入")
             }
-
+            val targetExt = resolveTargetExt(ext, peekSlice)
             if (targetExt != "epub" && CharsetDetector.looksLikeBinary(peekSlice)) {
                 throw IOException("暂不支持此二进制文件格式（当前仅支持 EPUB / TXT / Markdown / HTML）")
             }
@@ -130,11 +122,26 @@ class BookImportManager(
                     CharsetDetector.transcodeToUtf8(pb, out, MAX_BOOK_BYTES)
                 }
             }
-            if (targetExt == "epub" && !EpubBookParser().canParse(destFile, displayName)) {
-                throw IOException("文件不是有效的 EPUB 电子书（缺少 META-INF/container.xml）")
+            if (targetExt == "epub") {
+                if (!EpubBookParser().canParse(destFile, displayName)) {
+                    throw IOException("文件不是有效的 EPUB 电子书（缺少 META-INF/container.xml）")
+                }
+                EpubEncodingNormalizer.normalizeToUtf8IfNeeded(destFile)
             }
             return destFile
         }
+    }
+
+    private fun resolveTargetExt(ext: String, peekSlice: ByteArray): String = when {
+        hasMagicPrefix(peekSlice, 0x50, 0x4B, 0x03, 0x04) || ext == "epub" -> "epub"
+        ext in BookFormat.MARKDOWN.extensions -> "md"
+        ext in BookFormat.HTML.extensions -> "html"
+        else -> "txt"
+    }
+
+    private fun hasMagicPrefix(bytes: ByteArray, vararg magic: Int): Boolean {
+        if (bytes.size < magic.size) return false
+        return magic.indices.all { idx -> (bytes[idx].toInt() and 0xFF) == magic[idx] }
     }
 
     private fun readUpTo(stream: InputStream, buffer: ByteArray): Int {

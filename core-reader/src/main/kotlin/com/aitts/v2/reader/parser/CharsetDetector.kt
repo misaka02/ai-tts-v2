@@ -21,7 +21,6 @@ data class DetectedCharset(
 object CharsetDetector {
 
     private const val SAMPLE_BYTES = 64 * 1024
-    private val gb18030: Charset = runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
     private val xmlEncodingRe = Regex("""<\?xml\b[^>]*\bencoding\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val htmlCharsetRe = Regex("""<meta\b[^>]*\bcharset\s*=\s*["']?\s*([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
 
@@ -34,7 +33,7 @@ object CharsetDetector {
         return if (isUtf8) {
             DetectedCharset(Charsets.UTF_8, bomLength = 0)
         } else {
-            DetectedCharset(gb18030, bomLength = 0)
+            DetectedCharset(CharsetScoringSupport.pickLegacyCjkCharset(sample, isTruncatedSample), bomLength = 0)
         }
     }
 
@@ -44,21 +43,15 @@ object CharsetDetector {
         val declared = xmlEncodingRe.find(head)?.groupValues?.getOrNull(1)
             ?: htmlCharsetRe.find(head)?.groupValues?.getOrNull(1)
         if (!declared.isNullOrBlank()) {
-            val cleanDecl = declared.trim()
-            val resolved = if (cleanDecl.equals("gb2312", true) || cleanDecl.equals("gbk", true)) {
-                gb18030
+            val resolved = CharsetScoringSupport.resolveAlias(declared.trim())
+                ?: return detect(bytes, isTruncatedSample)
+            val stats = analyzeUtf8(bytes, allowIncompleteTail = isTruncatedSample)
+            val finalCharset = if (resolved != Charsets.UTF_8 && stats.invalidCount == 0 && stats.validMultiByteCount >= 4) {
+                Charsets.UTF_8
             } else {
-                runCatching { Charset.forName(cleanDecl) }.getOrNull()
+                resolved
             }
-            if (resolved != null) {
-                val stats = analyzeUtf8(bytes, allowIncompleteTail = isTruncatedSample)
-                val finalCharset = if (resolved != Charsets.UTF_8 && stats.invalidCount == 0 && stats.validMultiByteCount >= 4) {
-                    Charsets.UTF_8
-                } else {
-                    resolved
-                }
-                return DetectedCharset(finalCharset, bomLength = 0)
-            }
+            return DetectedCharset(finalCharset, bomLength = 0)
         }
         return detect(bytes, isTruncatedSample)
     }

@@ -141,7 +141,9 @@ data class ReaderSettings(
     val ttsChunkMode: ReaderTtsChunkMode = ReaderTtsChunkMode.SMART_MERGE,
     val ttsTargetChunkChars: Int = 220,
     val ttsPreloadCount: Int = 2,
-    val ttsSmartRubyReading: Boolean = true
+    val ttsSmartRubyReading: Boolean = true,
+    val ttsDialogueSplitEnabled: Boolean = false,
+    val ttsDialogueProviderId: String = ""
 ) {
     fun effectiveIndentEm(): Float = when {
         paragraphIndentEm >= 0f -> paragraphIndentEm
