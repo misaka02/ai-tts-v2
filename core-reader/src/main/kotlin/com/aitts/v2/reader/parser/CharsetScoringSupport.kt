@@ -14,6 +14,8 @@ internal object CharsetScoringSupport {
     private val shiftJis: Charset? = runCatching { Charset.forName("Shift_JIS") }.getOrNull()
     private val big5: Charset? = runCatching { Charset.forName("Big5") }.getOrNull()
     private val eucJp: Charset? = runCatching { Charset.forName("EUC-JP") }.getOrNull()
+    private val windows1252: Charset? = runCatching { Charset.forName("windows-1252") }.getOrNull()
+    private val win1252Undefined = setOf(0x81, 0x8D, 0x8F, 0x90, 0x9D)
 
     private val COMMON_SC_CHARS = (
         "的一是不了在人有我他这中大为上个国以说时要就出会可也你对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实第章"
@@ -32,13 +34,14 @@ internal object CharsetScoringSupport {
             "shift_jis", "shift-jis", "sjis", "x-sjis", "ms932", "windows-31j", "cp932" -> shiftJis
             "big5", "big-5", "big5-hkscs", "cp950", "x-big5" -> big5
             "euc-jp", "eucjp", "x-euc-jp" -> eucJp
+            "windows-1252", "cp1252", "iso-8859-1", "latin1", "latin-1" -> windows1252
+            "windows-1251", "cp1251", "koi8-r", "euc-kr", "cp949" -> runCatching { Charset.forName(norm) }.getOrNull()
             else -> runCatching { Charset.forName(declaredName.trim()) }.getOrNull()
         }
     }
 
     fun pickLegacyCjkCharset(sample: ByteArray, isTruncatedSample: Boolean = false): Charset {
-        val candidates = listOfNotNull(gb18030, shiftJis, big5).distinct()
-        if (candidates.size <= 1) return gb18030
+        val candidates = listOfNotNull(gb18030, shiftJis, big5, eucJp).distinct()
         var bestCharset = gb18030
         var bestScore = Int.MIN_VALUE
         for (candidate in candidates) {
@@ -48,7 +51,41 @@ internal object CharsetScoringSupport {
                 bestCharset = candidate
             }
         }
+        val win = windows1252
+        if (win != null && looksLikeSparseWestern(sample)) {
+            val winScore = scoreWesternText(sample)
+            if (winScore >= bestScore) return win
+        }
         return bestCharset
+    }
+
+    private fun looksLikeSparseWestern(sample: ByteArray): Boolean {
+        if (sample.isEmpty()) return false
+        var highBytes = 0
+        var undefinedWin1252 = 0
+        for (raw in sample) {
+            val b = raw.toInt() and 0xFF
+            if (b >= 0x80) {
+                highBytes++
+                if (b in win1252Undefined) undefinedWin1252++
+            }
+        }
+        return highBytes in 1..maxOf(1, (sample.size * 15) / 100) && undefinedWin1252 == 0
+    }
+
+    private fun scoreWesternText(sample: ByteArray): Int {
+        var score = 0
+        var run = 0
+        for (raw in sample) {
+            val b = raw.toInt() and 0xFF
+            if (b < 0x80) {
+                run = 0
+            } else {
+                run++
+                score += if (run >= 2) -10 else 6
+            }
+        }
+        return score
     }
 
     private fun scoreDecodedText(sample: ByteArray, charset: Charset, isTruncatedSample: Boolean): Int {

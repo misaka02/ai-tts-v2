@@ -163,11 +163,13 @@ class TxtBookParser : BookFormatParser {
             return listOf(ChapterRef(0, fallbackTitle, "txt:0", 0L, 0L))
         }
         val rawRanges = collectRawRanges(markers, fileLength, fallbackTitle, detected.bomLength.toLong())
-        val isUtf16 = detected.charset == Charsets.UTF_16LE || detected.charset == Charsets.UTF_16BE
+        val isUtf16Le = detected.charset == Charsets.UTF_16LE
+        val isUtf16 = isUtf16Le || detected.charset == Charsets.UTF_16BE
+        val isUtf8 = detected.charset == Charsets.UTF_8
         val finalList = mutableListOf<ChapterRef>()
         RandomAccessFile(file, "r").use { raf ->
             for ((title, range) in rawRanges) {
-                appendSplitRanges(raf, title, range, isUtf16, finalList)
+                appendSplitRanges(raf, title, range, isUtf16, isUtf16Le, isUtf8, finalList)
             }
         }
         return finalList
@@ -201,6 +203,8 @@ class TxtBookParser : BookFormatParser {
         title: String,
         range: LongRange,
         isUtf16: Boolean,
+        isUtf16Le: Boolean,
+        isUtf8: Boolean,
         out: MutableList<ChapterRef>
     ) {
         if (range.last - range.first <= MAX_VIRTUAL_CHUNK_BYTES) {
@@ -213,7 +217,7 @@ class TxtBookParser : BookFormatParser {
             val nominalEnd = minOf(cursor + MAX_VIRTUAL_CHUNK_BYTES, range.last)
             val alignedNominal = if (isUtf16 && (nominalEnd - cursor) % 2L != 0L) nominalEnd - 1L else nominalEnd
             val partEnd = if (alignedNominal < range.last) {
-                snapOffsetToNewline(raf, cursor, alignedNominal, range.last, isUtf16)
+                snapOffsetToNewline(raf, cursor, alignedNominal, range.last, isUtf16, isUtf16Le, isUtf8)
             } else {
                 range.last
             }
@@ -229,7 +233,9 @@ class TxtBookParser : BookFormatParser {
         minStart: Long,
         nominalEnd: Long,
         hardMax: Long,
-        isUtf16: Boolean
+        isUtf16: Boolean,
+        isUtf16Le: Boolean,
+        isUtf8: Boolean
     ): Long {
         val searchBackStart = maxOf(minStart + 1024L, nominalEnd - 2048L)
         if (searchBackStart >= nominalEnd) return minOf(nominalEnd, hardMax)
@@ -237,9 +243,9 @@ class TxtBookParser : BookFormatParser {
         raf.seek(searchBackStart)
         raf.readFully(buf)
         return if (isUtf16) {
-            snapUtf16Offset(buf, searchBackStart, minStart, nominalEnd, hardMax)
+            snapUtf16Offset(buf, searchBackStart, minStart, nominalEnd, hardMax, isUtf16Le)
         } else {
-            snapByteOffset(buf, searchBackStart, nominalEnd, hardMax)
+            snapByteOffset(buf, searchBackStart, nominalEnd, hardMax, isUtf8)
         }
     }
 
@@ -248,31 +254,49 @@ class TxtBookParser : BookFormatParser {
         searchBackStart: Long,
         minStart: Long,
         nominalEnd: Long,
-        hardMax: Long
+        hardMax: Long,
+        isUtf16Le: Boolean
     ): Long {
         var i = buf.lastIndex - 1
         while (i >= 0) {
-            val isLeLf = buf[i] == 0x0A.toByte() && buf[i + 1] == 0x00.toByte()
-            val isBeLf = buf[i] == 0x00.toByte() && buf[i + 1] == 0x0A.toByte()
+            val isLeLf = isUtf16Le && buf[i] == 0x0A.toByte() && buf[i + 1] == 0x00.toByte()
+            val isBeLf = !isUtf16Le && buf[i] == 0x00.toByte() && buf[i + 1] == 0x0A.toByte()
             val cand = searchBackStart + i + 2
             if ((isLeLf || isBeLf) && (cand - minStart) % 2L == 0L) return cand
             i--
         }
-        return minOf(nominalEnd, hardMax)
+        val fallback = minOf(nominalEnd, hardMax)
+        if (buf.size >= 2 && (fallback - minStart) >= 4L) {
+            val b0 = buf[buf.lastIndex - 1].toInt() and 0xFF
+            val b1 = buf[buf.lastIndex].toInt() and 0xFF
+            val unit = if (isUtf16Le) (b0 or (b1 shl 8)) else ((b0 shl 8) or b1)
+            if (unit in 0xD800..0xDBFF) return fallback - 2L
+        }
+        return fallback
     }
 
     private fun snapByteOffset(
         buf: ByteArray,
         searchBackStart: Long,
         nominalEnd: Long,
-        hardMax: Long
+        hardMax: Long,
+        isUtf8: Boolean
     ): Long {
         for (i in buf.lastIndex downTo 0) {
             if (buf[i] == 0x0A.toByte()) return searchBackStart + i + 1
         }
-        for (back in 0..minOf(3, buf.lastIndex)) {
-            if ((buf[buf.lastIndex - back].toInt() and 0xC0) != 0x80) {
-                return minOf(nominalEnd - back, hardMax)
+        if (isUtf8 && buf.isNotEmpty() && (buf[buf.lastIndex].toInt() and 0x80) != 0) {
+            for (back in 0..minOf(3, buf.lastIndex)) {
+                val b = buf[buf.lastIndex - back].toInt() and 0xFF
+                if ((b and 0xC0) != 0x80) {
+                    val seqLen = when {
+                        b in 0xC2..0xDF -> 2
+                        b in 0xE0..0xEF -> 3
+                        b in 0xF0..0xF4 -> 4
+                        else -> 1
+                    }
+                    return if (back + 1 < seqLen) minOf(nominalEnd - back - 1, hardMax) else minOf(nominalEnd, hardMax)
+                }
             }
         }
         return minOf(nominalEnd, hardMax)
@@ -304,11 +328,12 @@ class TxtBookParser : BookFormatParser {
         private const val MAX_CHAPTER_BYTES = 1024L * 1024L
 
         private val CHAPTER_HEADING_REGEX = Regex(
-            pattern = "^(?:" +
-                "第[\\d零一二三四五六七八九十百千万两]+[章节回卷部篇节集](?:[\\s:：、.-].*)?" +
-                "|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue)\\s*[\\dIVXLC]+(?:[\\s:：.-].*)?" +
-                "|序[章言曲幕]?|引子|楔子|尾声|后记|番外(?:[\\s:：.-].*)?" +
-                ")$"
+            pattern = "^(?:【)?" + "(?:" +
+                "第[\\d零一二三四五六七八九十百千万两]+[章节回卷部篇节集話]" +
+                "|第[\\d一二三四五六七八九十百千]+[話章節幕回]" +
+                "|(?:Chapter|CHAPTER|Part|PART|Prologue|Epilogue|Section)\\s*[\\dIVXLC]+" +
+                "|序[章言曲幕]?|引子|楔子|尾声|后记|番外|プロローグ|エピローグ|幕間|あとがき" +
+                ")(?:[\\s:：、.】-].*)?$"
         )
     }
 }

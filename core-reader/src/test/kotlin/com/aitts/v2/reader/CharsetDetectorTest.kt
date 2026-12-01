@@ -88,4 +88,20 @@ class CharsetDetectorTest {
             .toByteArray(Charset.forName("Big5"))
         assertEquals("Big5", CharsetDetector.detectMarkup(cp950Xml).charset.name())
     }
+
+    @Test
+    fun `detects Windows-1252 Western prose and EUC-JP accurately without GB18030 mojibake`() {
+        val westernText = "“It’s a café,” Alice remarked—reading the résumé in naïve wonder. " +
+            "This classic English novel continues with clean ASCII prose across many sentences."
+        val win1252Bytes = westernText.toByteArray(Charset.forName("windows-1252"))
+        val detectedWestern = CharsetDetector.detect(win1252Bytes).charset.name().lowercase()
+        assertTrue("Expected windows-1252/ISO-8859-1, got $detectedWestern", "1252" in detectedWestern || "8859" in detectedWestern)
+
+        val eucJpText = "シンギュラポイントの研究記録です。海から現れた怪獣の謎を追う物語。"
+        val eucJpXml = "<?xml version=\"1.0\" encoding=\"euc-jp\"?><p>$eucJpText</p>".toByteArray(Charset.forName("EUC-JP"))
+        assertEquals("EUC-JP", CharsetDetector.detectMarkup(eucJpXml).charset.name())
+
+        val sparseGbkInAscii = ("Log line alpha 12345 OK\n".repeat(12) + "第一章 极少中文测试段落\n").toByteArray(Charset.forName("GB18030"))
+        assertEquals("GB18030", CharsetDetector.detect(sparseGbkInAscii).charset.name())
+    }
 }

@@ -90,6 +90,12 @@ internal class ReaderTtsSearchHelper(
         val st = state.value
         val record = st.book ?: return
         val index = st.index ?: return
+        if (record.format == com.aitts.v2.reader.model.BookFormat.PDF ||
+            record.format == com.aitts.v2.reader.model.BookFormat.CBZ
+        ) {
+            state.update { it.copy(statusMessage = "当前格式（${record.format.label}）暂不支持语音朗读") }
+            return
+        }
         if (st.readiumPublication != null) {
             startTtsFromReadium("", st.currentLocatorJson)
             return

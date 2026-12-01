@@ -23,27 +23,52 @@ class MarkdownBookParser : BookFormatParser {
         fileName.substringAfterLast('.', "").lowercase() in extensions
 
     override fun indexBook(file: File, fallbackTitle: String): BookIndex {
-        val (bookTitle, markers) = scanMarkdownMarkers(file, fallbackTitle)
+        val detected = detectFileCharset(file)
+        val (bookTitle, markers) = scanMarkdownMarkers(file, detected, fallbackTitle)
         val totalLen = file.length()
-        val rawRanges = buildRawRanges(markers, totalLen, bookTitle)
-        val chapters = splitOversizedRanges(file, rawRanges)
+        val rawRanges = buildRawRanges(markers, totalLen, bookTitle, detected.bomLength.toLong())
+        val chapters = splitOversizedRanges(file, rawRanges, detected.charset == Charsets.UTF_8)
         return BookIndex(title = bookTitle, chapters = chapters)
     }
 
-    private fun scanMarkdownMarkers(file: File, fallbackTitle: String): Pair<String, List<Pair<String, Long>>> {
+    private fun detectFileCharset(file: File): DetectedCharset {
+        val fileLen = file.length()
+        val sample = ByteArray(minOf(64 * 1024L, fileLen).toInt())
+        if (sample.isEmpty()) return DetectedCharset(Charsets.UTF_8, 0)
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < sample.size) {
+                val read = input.read(sample, offset, sample.size - offset)
+                if (read <= 0) break
+                offset += read
+            }
+        }
+        return CharsetDetector.detect(sample, isTruncatedSample = fileLen > sample.size)
+    }
+
+    private fun scanMarkdownMarkers(
+        file: File,
+        detected: DetectedCharset,
+        fallbackTitle: String
+    ): Pair<String, List<Pair<String, Long>>> {
         var bookTitle = fallbackTitle
         val markers = mutableListOf<Pair<String, Long>>()
         var inCodeFence = false
-        val reader = BufferedInputStream(file.inputStream(), 32 * 1024)
-        reader.use { bis ->
-            val buf = ByteArrayOutputStream(256)
+        BufferedInputStream(file.inputStream(), 32 * 1024).use { bis ->
             var pos = 0L
+            repeat(detected.bomLength) { if (bis.read() >= 0) pos++ }
+            val utf16Dir = when (detected.charset) {
+                Charsets.UTF_16LE -> -1
+                Charsets.UTF_16BE -> 1
+                else -> 0
+            }
+            val buf = ByteArrayOutputStream(256)
             while (true) {
                 val lineStart = pos
-                val bytesRead = readLineBytes(bis, buf)
+                val bytesRead = readLineBytes(bis, buf, utf16Dir)
                 if (bytesRead < 0) break
                 pos += bytesRead
-                val trimmed = String(buf.toByteArray(), Charsets.UTF_8).trim(' ', '\t', '\r')
+                val trimmed = String(buf.toByteArray(), detected.charset).trim(' ', '\t', '\r', '\uFEFF')
                 val action = evaluateMarkdownLine(trimmed, inCodeFence)
                 if (action == -1) inCodeFence = !inCodeFence
                 val match = if (action == 1) extractHeading(trimmed, bookTitle, fallbackTitle, markers.isEmpty()) else null
@@ -54,10 +79,20 @@ class MarkdownBookParser : BookFormatParser {
         return bookTitle to markers
     }
 
-    private fun readLineBytes(bis: BufferedInputStream, buf: ByteArrayOutputStream): Long {
+    private fun readLineBytes(bis: BufferedInputStream, buf: ByteArrayOutputStream, utf16Dir: Int): Long {
         buf.reset()
         var count = 0L
         while (true) {
+            if (utf16Dir != 0) {
+                val b0 = bis.read()
+                val b1 = bis.read()
+                if (b0 < 0 || b1 < 0) return if (count == 0L) -1L else count
+                count += 2L
+                val unit = if (utf16Dir < 0) (b0 or (b1 shl 8)) else ((b0 shl 8) or b1)
+                if (unit == 0x000A) return count
+                if (buf.size() < 4096) { buf.write(b0); buf.write(b1) }
+                continue
+            }
             val b = bis.read()
             if (b < 0) return if (count == 0L) -1L else count
             count++
@@ -96,15 +131,20 @@ class MarkdownBookParser : BookFormatParser {
     private fun buildRawRanges(
         markers: List<Pair<String, Long>>,
         totalLen: Long,
-        bookTitle: String
+        bookTitle: String,
+        bomOffset: Long
     ): List<Pair<String, LongRange>> {
         if (markers.isEmpty()) return listOf(bookTitle to (0L..totalLen))
         val ranges = mutableListOf<Pair<String, LongRange>>()
-        if (markers.first().second > 64L) {
+        if (markers.first().second - bomOffset > 64L) {
             ranges.add("前言" to (0L..markers.first().second))
         }
         for (i in markers.indices) {
-            val start = markers[i].second.coerceAtMost(totalLen)
+            val start = if (i == 0 && markers.first().second - bomOffset <= 64L) {
+                0L
+            } else {
+                markers[i].second.coerceAtMost(totalLen)
+            }
             val end = if (i + 1 < markers.size) markers[i + 1].second.coerceAtMost(totalLen) else totalLen
             if (end > start) ranges.add(markers[i].first to (start..end))
         }
@@ -113,7 +153,8 @@ class MarkdownBookParser : BookFormatParser {
 
     private fun splitOversizedRanges(
         file: File,
-        rawRanges: List<Pair<String, LongRange>>
+        rawRanges: List<Pair<String, LongRange>>,
+        isUtf8: Boolean
     ): List<ChapterRef> {
         val chapters = mutableListOf<ChapterRef>()
         RandomAccessFile(file, "r").use { raf ->
@@ -126,7 +167,7 @@ class MarkdownBookParser : BookFormatParser {
                 var part = 1
                 while (cursor < range.last) {
                     val nominalEnd = minOf(cursor + MAX_CHUNK_BYTES, range.last)
-                    val partEnd = if (nominalEnd < range.last) snapLineEnd(raf, cursor, nominalEnd) else nominalEnd
+                    val partEnd = if (nominalEnd < range.last) snapLineEnd(raf, cursor, nominalEnd, isUtf8) else nominalEnd
                     val label = if (part == 1) title else "$title ($part)"
                     chapters.add(ChapterRef(chapters.size, label, "md:$cursor", cursor, partEnd))
                     cursor = partEnd
@@ -137,20 +178,30 @@ class MarkdownBookParser : BookFormatParser {
         return chapters
     }
 
-    private fun snapLineEnd(raf: RandomAccessFile, minStart: Long, nominalEnd: Long): Long {
+    private fun snapLineEnd(raf: RandomAccessFile, minStart: Long, nominalEnd: Long, isUtf8: Boolean): Long {
         val lookbackStart = maxOf(minStart + 512L, nominalEnd - 4096L)
-        if (lookbackStart < nominalEnd) {
-            val buf = ByteArray((nominalEnd - lookbackStart).toInt())
-            raf.seek(lookbackStart)
-            raf.readFully(buf)
-            for (i in buf.lastIndex downTo 0) {
-                if (buf[i] == 0x0A.toByte()) return lookbackStart + i + 1
+        if (lookbackStart >= nominalEnd) return nominalEnd
+        val buf = ByteArray((nominalEnd - lookbackStart).toInt())
+        raf.seek(lookbackStart)
+        raf.readFully(buf)
+        for (i in buf.lastIndex downTo 0) {
+            if (buf[i] == 0x0A.toByte()) return lookbackStart + i + 1
+        }
+        return if (isUtf8) snapUtf8LeadByte(buf, nominalEnd) else nominalEnd
+    }
+
+    private fun snapUtf8LeadByte(buf: ByteArray, nominalEnd: Long): Long {
+        if (buf.isEmpty() || (buf[buf.lastIndex].toInt() and 0x80) == 0) return nominalEnd
+        for (back in 0..minOf(3, buf.lastIndex)) {
+            val b = buf[buf.lastIndex - back].toInt() and 0xFF
+            if ((b and 0xC0) == 0x80) continue
+            val seqLen = when {
+                b in 0xC2..0xDF -> 2
+                b in 0xE0..0xEF -> 3
+                b in 0xF0..0xF4 -> 4
+                else -> 1
             }
-            for (back in 0..minOf(3, buf.lastIndex)) {
-                if ((buf[buf.lastIndex - back].toInt() and 0xC0) != 0x80) {
-                    return nominalEnd - back
-                }
-            }
+            return if (back + 1 < seqLen) nominalEnd - back - 1 else nominalEnd
         }
         return nominalEnd
     }
@@ -167,7 +218,9 @@ class MarkdownBookParser : BookFormatParser {
             raf.seek(start)
             raf.readFully(bytes)
         }
-        val blocks = parseMarkdownBlocks(bytes.toString(Charsets.UTF_8))
+        val detected = detectFileCharset(file)
+        val off = if (start == 0L) detected.bomLength.coerceAtMost(bytes.size) else 0
+        val blocks = parseMarkdownBlocks(String(bytes, off, bytes.size - off, detected.charset))
         return ChapterContent(chapter.index, chapter.title, blocks)
     }
 

@@ -138,6 +138,7 @@ fun PagedReaderViewport(
             }
 
             LaunchedEffect(pagerState.settledPage, pages.size) {
+                if (pendingScrollBlockIndex != null || pendingLandOnLastPage) return@LaunchedEffect
                 val settled = pagerState.settledPage
                 if (hasPrev && settled == 0) { onPrevChapter(true); return@LaunchedEffect }
                 if (hasNext && settled == totalPagerItems - 1) { onNextChapter(); return@LaunchedEffect }

@@ -78,7 +78,7 @@ internal object EpubXmlSupport {
 
     fun readZipEntryBytes(zip: ZipFile, path: String, maxBytes: Int): ByteArray? {
         val normalized = normalizeZipPath("", path) ?: return null
-        val entry = zip.getEntry(normalized) ?: findCaseInsensitiveEntry(zip, normalized) ?: return null
+        val entry = EpubZipSupport.findEntryCaseInsensitive(zip, normalized) ?: return null
         if (entry.isDirectory) return null
         zip.getInputStream(entry).use { input ->
             val out = ByteArrayOutputStream()
@@ -93,15 +93,6 @@ internal object EpubXmlSupport {
             }
             return out.toByteArray()
         }
-    }
-
-    private fun findCaseInsensitiveEntry(zip: ZipFile, path: String): java.util.zip.ZipEntry? {
-        val entries = zip.entries()
-        while (entries.hasMoreElements()) {
-            val e = entries.nextElement()
-            if (e.name.equals(path, ignoreCase = true)) return e
-        }
-        return null
     }
 
     fun parseXmlDocument(bytes: ByteArray): Document? {
@@ -129,13 +120,22 @@ internal object EpubXmlSupport {
     }.getOrNull()
 
     fun findOpfPath(zip: ZipFile): String? {
-        val containerBytes = readZipEntryBytes(zip, "META-INF/container.xml", MAX_METADATA_BYTES) ?: return null
-        val doc = parseXmlDocument(containerBytes) ?: return null
-        val rootfiles = doc.getElementsByTagName("rootfile")
-        for (i in 0 until rootfiles.length) {
-            val el = rootfiles.item(i) as? Element ?: continue
-            val fullPath = el.getAttribute("full-path").trim()
-            if (fullPath.isNotEmpty()) return normalizeZipPath("", fullPath)
+        val containerBytes = readZipEntryBytes(zip, "META-INF/container.xml", MAX_METADATA_BYTES)
+        val doc = containerBytes?.let { parseXmlDocument(it) }
+        if (doc != null) {
+            val rootfiles = doc.getElementsByTagName("rootfile")
+            for (i in 0 until rootfiles.length) {
+                val el = rootfiles.item(i) as? Element ?: continue
+                val fullPath = el.getAttribute("full-path").trim()
+                if (fullPath.isNotEmpty()) return normalizeZipPath("", fullPath)
+            }
+        }
+        val entries = zip.entries()
+        while (entries.hasMoreElements()) {
+            val entry = entries.nextElement()
+            if (!entry.isDirectory && entry.name.endsWith(".opf", ignoreCase = true)) {
+                return EpubZipSupport.normalizeEntryName(entry.name)
+            }
         }
         return null
     }

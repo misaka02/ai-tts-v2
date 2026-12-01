@@ -6,8 +6,8 @@ import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.model.ReaderTextAlign
 
 /**
- * Generates idempotent CSS + JS overrides injected into Readium WebViews to enforce typography controls
- * without clobbering publisher-embedded fonts, ruby, emphasis dots, or hanging punctuation.
+ * Generates idempotent, class-agnostic CSS + computed-style JS overrides for Readium WebViews
+ * across arbitrary EPUB 2/3 publishers without sample-book hardcoded class selectors.
  */
 object ReadiumCssOverrideInjector {
 
@@ -21,9 +21,15 @@ object ReadiumCssOverrideInjector {
         val fontStack = resolveFontStack(settings.fontFamily, hasCustomFont)
         val weight = settings.fontWeight.coerceIn(300, 700)
         val headingWeight = (weight + 200).coerceIn(600, 900)
+        val isDarkBg = isDarkHexColor(resolvedBgHex)
 
         sb.append("html, body { background-color: $resolvedBgHex !important; color: $resolvedTextHex !important; }\n")
         sb.append("h1, h2, h3, h4, h5, h6 { color: $resolvedTextHex; }\n")
+        if (isDarkBg) {
+            sb.append("section, article, div, p, li, blockquote, pre, table, tr, td { background-color: transparent !important; }\n")
+            sb.append("body, section, article, div, p, li, td, th, dd, dt, blockquote { color: $resolvedTextHex !important; }\n")
+            sb.append("span { color: inherit; } a { color: #7AB8F5; }\n")
+        }
         if (weight != 400) {
             sb.append("body, p, div, li, dd { font-weight: $weight !important; }\n")
             sb.append("h1, h2, h3, h4, h5, h6 { font-weight: $headingWeight !important; }\n")
@@ -56,9 +62,10 @@ object ReadiumCssOverrideInjector {
         val indent = "%.1f".format(java.util.Locale.US, settings.effectiveIndentEm().coerceIn(0f, 3f))
         val pSpace = settings.paragraphSpacingDp.toInt().coerceIn(0, 40)
         sb.append(
-            "p:not(.hanging-punc):not(.img):not(.align-right):not(.align-end) " +
-                "{ text-indent: ${indent}em !important; margin-top: ${pSpace}px !important; margin-bottom: ${pSpace}px !important; }\n"
+            "p:not([data-aitts-media]) { text-indent: ${indent}em !important; " +
+                "margin-top: ${pSpace}px !important; margin-bottom: ${pSpace}px !important; }\n"
         )
+        sb.append("figure p, figcaption, p[data-aitts-media] { text-indent: 0 !important; }\n")
 
         val alignCss = when (settings.textAlign) {
             ReaderTextAlign.START -> "left"
@@ -67,7 +74,7 @@ object ReadiumCssOverrideInjector {
             ReaderTextAlign.AUTO -> null
         }
         if (alignCss != null) {
-            sb.append("body, p:not(.img):not(.align-right):not(.align-end):not(.label-logo) { text-align: $alignCss !important; }\n")
+            sb.append("body, p, li { text-align: $alignCss !important; }\n")
         }
         if (settings.hyphens) {
             sb.append("body, p, div { -webkit-hyphens: auto !important; hyphens: auto !important; }\n")
@@ -78,11 +85,9 @@ object ReadiumCssOverrideInjector {
         if (settings.verticalText) {
             sb.append("html, body { writing-mode: vertical-rl !important; -webkit-writing-mode: vertical-rl !important; }\n")
         } else {
-            sb.append(
-                "html, body, .vrtl, [class*=\"vrtl\"] " +
-                    "{ writing-mode: horizontal-tb !important; -webkit-writing-mode: horizontal-tb !important; }\n"
-            )
-            sb.append("img, svg, svg image { max-width: 100% !important; height: auto !important; }\n")
+            sb.append("html, body { writing-mode: horizontal-tb !important; -webkit-writing-mode: horizontal-tb !important; }\n")
+            sb.append("img { max-width: 100% !important; max-height: 92vh !important; height: auto !important; object-fit: contain; }\n")
+            sb.append("svg { max-width: 100% !important; max-height: 95vh !important; }\n")
         }
         when (settings.nightImageFilter) {
             ReaderImageFilter.DARKEN ->
@@ -91,6 +96,16 @@ object ReadiumCssOverrideInjector {
                 sb.append("img, svg image { -webkit-filter: invert(100%) !important; filter: invert(100%) !important; }\n")
             ReaderImageFilter.NONE -> Unit
         }
+    }
+
+    private fun isDarkHexColor(hex: String): Boolean {
+        val clean = hex.trim().removePrefix("#")
+        val rgb = clean.takeLast(6).toLongOrNull(16)?.toInt() ?: return false
+        val r = (rgb shr 16) and 0xFF
+        val g = (rgb shr 8) and 0xFF
+        val b = rgb and 0xFF
+        val lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+        return lum < 0.35
     }
 
     private fun resolveFontStack(family: ReaderFontFamily, hasCustomFont: Boolean): String {
@@ -124,6 +139,13 @@ object ReadiumCssOverrideInjector {
           }
           var nextCss = $quotedCss;
           if (st.textContent !== nextCss) { st.textContent = nextCss; changed = true; }
+          var mps = document.querySelectorAll('p');
+          for (var mp = 0; mp < Math.min(mps.length, 3000); mp++) {
+            var pEl = mps[mp];
+            if (pEl.querySelector && pEl.querySelector('img, svg') && (pEl.textContent || '').trim().length === 0) {
+              if (!pEl.dataset.aittsMedia) { pEl.dataset.aittsMedia = '1'; changed = true; }
+            }
+          }
           ${buildWritingModeNormalizeJs(verticalText)}
           ${buildFontAndScriptJs(hasCustomFont, quotedToken, scriptConvertMode)}
           if (changed && window.requestAnimationFrame) {
@@ -135,24 +157,72 @@ object ReadiumCssOverrideInjector {
 
     private fun buildWritingModeNormalizeJs(verticalText: Boolean): String = """
         var wantVert = ${if (verticalText) "true" else "false"};
-        if (!wantVert) {
-          var vNodes = document.querySelectorAll('.vrtl');
-          for (var v = 0; v < vNodes.length; v++) {
-            var el = vNodes[v];
-            if (el.classList && el.classList.contains('vrtl')) {
-              el.dataset.aittsVrtl = '1';
-              el.classList.remove('vrtl');
-              el.classList.add('hltr');
+        if (!wantVert && document.body && window.getComputedStyle) {
+          var roots = [document.documentElement, document.body];
+          var all = document.body.getElementsByTagName('*');
+          var lim = Math.min(all.length, 6000);
+          for (var i = 0; i < lim + 2; i++) {
+            var el = i < 2 ? roots[i] : all[i - 2];
+            if (!el || !el.style) continue;
+            var cs = window.getComputedStyle(el);
+            var wm = cs ? (cs.writingMode || '') : '';
+            if (wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0) {
+              if (!el.dataset.aittsWm) {
+                el.dataset.aittsWm = el.style.getPropertyValue('writing-mode') || '__none__';
+              }
+              el.style.setProperty('writing-mode', 'horizontal-tb', 'important');
+              el.style.setProperty('-webkit-writing-mode', 'horizontal-tb', 'important');
               changed = true;
             }
           }
-        } else {
-          var rNodes = document.querySelectorAll('[data-aitts-vrtl="1"]');
-          for (var r = 0; r < rNodes.length; r++) {
-            var rel = rNodes[r];
-            rel.classList.remove('hltr');
-            rel.classList.add('vrtl');
-            delete rel.dataset.aittsVrtl;
+          var bks = document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div,li,section,blockquote');
+          var bLim = Math.min(bks.length, 4000);
+          for (var j = 0; j < bLim; j++) {
+            var bel = bks[j];
+            var bcs = window.getComputedStyle(bel);
+            var ti = parseFloat(bcs.textIndent) || 0;
+            var pl = parseFloat(bcs.paddingLeft) || 0;
+            var ml = parseFloat(bcs.marginLeft) || 0;
+            if (ti < -2 && pl < (-ti - 2)) {
+              if (!bel.dataset.aittsOrigTi) bel.dataset.aittsOrigTi = bel.style.getPropertyValue('text-indent') || '__none__';
+              bel.style.setProperty('text-indent', '0px', 'important');
+              changed = true;
+            }
+            if (ml < -2 && pl < (-ml - 2)) {
+              if (!bel.dataset.aittsOrigMl) bel.dataset.aittsOrigMl = bel.style.getPropertyValue('margin-left') || '__none__';
+              bel.style.setProperty('margin-left', '0px', 'important');
+              changed = true;
+            }
+          }
+        } else if (wantVert) {
+          var wNodes = document.querySelectorAll('[data-aitts-wm]');
+          for (var w = 0; w < wNodes.length; w++) {
+            var wel = wNodes[w];
+            var prevW = wel.dataset.aittsWm;
+            if (prevW === '__none__') {
+              wel.style.removeProperty('writing-mode');
+              wel.style.removeProperty('-webkit-writing-mode');
+            } else {
+              wel.style.setProperty('writing-mode', prevW);
+              wel.style.setProperty('-webkit-writing-mode', prevW);
+            }
+            delete wel.dataset.aittsWm;
+            changed = true;
+          }
+          var tNodes = document.querySelectorAll('[data-aitts-orig-ti]');
+          for (var t = 0; t < tNodes.length; t++) {
+            var tel = tNodes[t];
+            var pt = tel.dataset.aittsOrigTi;
+            if (pt === '__none__') tel.style.removeProperty('text-indent'); else tel.style.setProperty('text-indent', pt);
+            delete tel.dataset.aittsOrigTi;
+            changed = true;
+          }
+          var mNodes = document.querySelectorAll('[data-aitts-orig-ml]');
+          for (var m = 0; m < mNodes.length; m++) {
+            var mel = mNodes[m];
+            var pm = mel.dataset.aittsOrigMl;
+            if (pm === '__none__') mel.style.removeProperty('margin-left'); else mel.style.setProperty('margin-left', pm);
+            delete mel.dataset.aittsOrigMl;
             changed = true;
           }
         }
@@ -187,7 +257,8 @@ object ReadiumCssOverrideInjector {
             var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
             var node;
             while ((node = walker.nextNode())) {
-              if (node.parentNode && (node.parentNode.tagName === 'SCRIPT' || node.parentNode.tagName === 'STYLE')) continue;
+              var pTag = node.parentNode ? node.parentNode.tagName : '';
+              if (pTag === 'SCRIPT' || pTag === 'STYLE') continue;
               if (node.__aittsOrig === undefined) node.__aittsOrig = node.nodeValue;
               node.nodeValue = mode === 0 ? node.__aittsOrig : window.AiTtsReaderBridge.convertScript(node.__aittsOrig, mode);
             }

@@ -13,8 +13,6 @@ import com.aitts.v2.reader.importCustomFont
 import com.aitts.v2.reader.model.BookFormat
 import com.aitts.v2.reader.model.BookIndex
 import com.aitts.v2.reader.model.BookRecord
-import com.aitts.v2.reader.model.ChapterContent
-import com.aitts.v2.reader.model.ChapterRef
 import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.parser.BookFormatRegistry
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +65,21 @@ class ReaderViewModel(
     private var lastSavedTimeMs = 0L
 
     init {
-        viewModelScope.launch { openInitialBook() }
+        viewModelScope.launch {
+            val outcome = ReaderBookOpener.open(container, bookId)
+            _uiState.update { ReaderBookOpener.applyImmediateState(container, outcome, it) }
+            when (outcome) {
+                is ReaderOpenOutcome.Readium -> {
+                    val positions = container.readiumEngine.loadPositions(outcome.publication)
+                    _uiState.update { it.copy(readiumPositions = positions) }
+                }
+                is ReaderOpenOutcome.Native -> {
+                    loadNativeChapter(outcome.record, outcome.index, outcome.startChapter, outcome.startBlock, outcome.startCharOffset)
+                    outcome.fallbackNotice?.let { msg -> _uiState.update { it.copy(statusMessage = msg) } }
+                }
+                else -> Unit
+            }
+        }
         viewModelScope.launch {
             while (isActive) {
                 delay(15_000L)
@@ -95,51 +107,6 @@ class ReaderViewModel(
         }
     }
 
-    private suspend fun openInitialBook() {
-        val record = container.bookLibrary.getBook(bookId) ?: run {
-            _uiState.update { it.copy(isLoading = false, errorMessage = "书籍不存在或已被删除") }; return
-        }
-        val bookFile = container.bookLibrary.bookFile(record)
-        val loadedIndex = withContext(Dispatchers.IO) {
-            container.bookLibrary.loadBookIndex(bookId) ?: BookFormatRegistry.parserFor(record.format)
-                .indexBook(bookFile, record.title).also { container.bookLibrary.saveBookIndex(bookId, it) }
-        }
-        if (record.format == BookFormat.EPUB) {
-            container.readiumEngine.openPublication(bookFile).fold(
-                onSuccess = { pub ->
-                    val toc = container.readiumEngine.extractTocItems(pub).map {
-                        ChapterRef(it.index, it.title, it.locatorJson, depth = it.depth)
-                    }
-                    val savedLoc = container.readiumEngine.parseLocator(record.progress.locatorJson)
-                        ?: container.readiumEngine.locatorFromChapter(pub, record.progress.chapterIndex)
-                    val imgs = container.bookImageExporter.listBookImages(record, pub)
-                    _uiState.update {
-                        it.copy(
-                            book = record, index = loadedIndex, readiumPublication = pub,
-                            readiumInitialLocator = savedLoc, readiumToc = toc, bookImages = imgs,
-                            currentChapterIndex = record.progress.chapterIndex,
-                            currentChapterTitle = toc.firstOrNull()?.title ?: record.title,
-                            currentLocatorJson = savedLoc?.toJSON()?.toString().orEmpty(),
-                            currentProgression = record.progress.totalProgression, isLoading = false
-                        )
-                    }
-                    val positions = container.readiumEngine.loadPositions(pub)
-                    _uiState.update { it.copy(readiumPositions = positions) }
-                },
-                onFailure = { err ->
-                    val imgs = container.bookImageExporter.listBookImages(record, null)
-                    _uiState.update { it.copy(book = record, index = loadedIndex, bookImages = imgs) }
-                    loadNativeChapter(record, loadedIndex, record.progress.chapterIndex, record.progress.blockIndex)
-                    _uiState.update { it.copy(statusMessage = "已回退兼容模式: ${err.message}") }
-                }
-            )
-            return
-        }
-        _uiState.update { it.copy(book = record, index = loadedIndex) }
-        val startChap = record.progress.chapterIndex.coerceIn(0, (loadedIndex.chapters.size - 1).coerceAtLeast(0))
-        loadNativeChapter(record, loadedIndex, startChap, record.progress.blockIndex, record.progress.charOffset)
-    }
-
     fun onReadiumLocatorChanged(chapterIdx: Int, locatorJson: String, totalProg: Float, chapterTitle: String, posIdx: Int) {
         val total = _uiState.value.readiumPublication?.readingOrder?.size ?: _uiState.value.index?.chapters?.size ?: 1
         _uiState.update {
@@ -155,6 +122,26 @@ class ReaderViewModel(
         }
     }
 
+    fun onPdfPageChanged(pageIndex: Int, totalPages: Int) {
+        val total = totalPages.coerceAtLeast(1)
+        val clamped = pageIndex.coerceIn(0, total - 1)
+        val prog = ((clamped + 1).toFloat() / total).coerceIn(0f, 1f)
+        _uiState.update { it.copy(currentChapterIndex = clamped, currentChapterTitle = "第 ${clamped + 1} 页", currentProgression = prog) }
+        val now = System.currentTimeMillis()
+        if (clamped != lastSavedChapter || now - lastSavedTimeMs >= 1000L) {
+            lastSavedChapter = clamped; lastSavedTimeMs = now
+            container.bookLibrary.updateProgress(bookId, clamped, 0, total, 0)
+        }
+    }
+
+    fun reindexBook() {
+        val record = _uiState.value.book ?: return
+        viewModelScope.launch {
+            val fresh = ReaderBookOpener.reindex(container, bookId, record)
+            _uiState.update { it.copy(index = fresh, showBookInfoDialog = false, statusMessage = "已重建目录索引 (${fresh.chapters.size} 章)") }
+        }
+    }
+
     fun goToChapter(chapterIndex: Int, targetBlockIndex: Int = 0, landOnLastPage: Boolean = false) {
         val st = _uiState.value
         val pub = st.readiumPublication
@@ -167,6 +154,11 @@ class ReaderViewModel(
         val record = st.book ?: return
         val index = st.index ?: return
         if (chapterIndex !in index.chapters.indices) return
+        if (record.format == BookFormat.PDF) {
+            _uiState.update { it.copy(pendingScrollBlockIndex = chapterIndex, activeSheet = null) }
+            onPdfPageChanged(chapterIndex, index.chapters.size)
+            return
+        }
         viewModelScope.launch {
             loadNativeChapter(record, index, chapterIndex, targetBlockIndex, 0, landOnLastPage)
             if (!landOnLastPage) {
@@ -183,6 +175,10 @@ class ReaderViewModel(
         if (pub != null) {
             val nextIdx = (st.currentChapterIndex + delta).coerceIn(0, (pub.readingOrder.size - 1).coerceAtLeast(0))
             container.readiumEngine.locatorFromChapter(pub, nextIdx)?.let { goToLocatorChannel.trySend(it) }
+            return
+        }
+        if (st.book?.format == BookFormat.PDF) {
+            goToChapter(st.currentChapterIndex + delta, 0, false)
             return
         }
         st.chapter?.chapterIndex?.let { goToChapter(it + delta, 0, landOnLastPage) }
@@ -303,24 +299,20 @@ class ReaderViewModel(
         }
     }
 
-    fun reindexBook() {
-        val record = _uiState.value.book ?: return
-        viewModelScope.launch {
-            val fresh = withContext(Dispatchers.IO) {
-                BookFormatRegistry.parserFor(record.format)
-                    .indexBook(container.bookLibrary.bookFile(record), record.title)
-                    .also { container.bookLibrary.saveBookIndex(bookId, it) }
-            }
-            _uiState.update { it.copy(index = fresh, showBookInfoDialog = false, statusMessage = "已重建目录索引 (${fresh.chapters.size} 章)") }
-        }
-    }
-
     fun consumeStatusMessage() = _uiState.update { it.copy(statusMessage = null) }
 
     fun togglePlayPause() {
         val tts = container.readerTts.stateFlow.value
-        if (tts.isSessionActive && tts.bookId == bookId) container.readerTts.togglePauseResume()
-        else ttsSearch.startTtsFromBlock(_uiState.value.visibleBlockIndex)
+        if (tts.isSessionActive && tts.bookId == bookId) {
+            container.readerTts.togglePauseResume()
+            return
+        }
+        val fmt = _uiState.value.book?.format
+        if (fmt == BookFormat.PDF || fmt == BookFormat.CBZ) {
+            _uiState.update { it.copy(statusMessage = "当前格式（${fmt.label}）为图像/版面渲染，暂不支持语音朗读") }
+            return
+        }
+        ttsSearch.startTtsFromBlock(_uiState.value.visibleBlockIndex)
     }
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) =

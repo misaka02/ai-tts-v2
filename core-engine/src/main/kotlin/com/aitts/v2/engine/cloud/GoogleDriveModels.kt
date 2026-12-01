@@ -36,9 +36,18 @@ data class DriveFileItem(
 
     companion object {
         const val FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
-        private val EBOOK_EXTENSIONS = setOf("epub", "txt", "text", "md", "markdown", "html", "htm", "xhtml")
+        private val EBOOK_EXTENSIONS = setOf(
+            "epub", "txt", "text", "log", "md", "markdown", "html", "htm", "xhtml",
+            "fb2", "docx", "mobi", "prc", "azw", "azw3", "pdf", "cbz"
+        )
         private val EBOOK_MIMES = setOf(
             "application/epub+zip",
+            "application/pdf",
+            "application/x-mobipocket-ebook",
+            "application/vnd.amazon.ebook",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/x-fictionbook+xml",
+            "application/vnd.comicbook+zip",
             "text/plain",
             "text/markdown",
             "text/html",

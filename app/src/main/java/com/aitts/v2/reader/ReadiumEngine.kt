@@ -27,6 +27,8 @@ import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.epub.EpubLayout
+import org.readium.r2.shared.publication.presentation.presentation
 import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.shared.publication.services.search.search
 import org.readium.r2.shared.util.asset.AssetRetriever
@@ -241,7 +243,9 @@ class ReadiumEngine(context: Context) {
         val weightRatio = if (settings.fontWeight != 400) (settings.fontWeight / 400.0).coerceIn(0.5, 2.5) else null
         val indentEm = settings.effectiveIndentEm().toDouble().coerceIn(0.0, 3.0)
         val langCode = publication?.metadata?.language?.code
-        val autoProgression = resolveAutoReadingProgression(settings.verticalText, langCode)
+        val isFixedRtl = publication?.metadata?.presentation?.layout == EpubLayout.FIXED &&
+            publication.metadata.readingProgression == org.readium.r2.shared.publication.ReadingProgression.RTL
+        val autoProgression = resolveAutoReadingProgression(settings.verticalText, langCode, isFixedRtl)
         return EpubPreferences(
             theme = theme,
             backgroundColor = bg,
@@ -329,8 +333,12 @@ class ReadiumEngine(context: Context) {
         private const val MAX_RESOURCE_BYTES = 32L * 1024 * 1024
         private val RTL_LANG_PREFIXES = setOf("ar", "he", "iw", "fa", "ur", "ps", "yi")
 
-        fun resolveAutoReadingProgression(verticalText: Boolean, languageCode: String?): ReadingProgression {
-            if (verticalText) return ReadingProgression.RTL
+        fun resolveAutoReadingProgression(
+            verticalText: Boolean,
+            languageCode: String?,
+            isFixedLayoutRtl: Boolean = false
+        ): ReadingProgression {
+            if (verticalText || isFixedLayoutRtl) return ReadingProgression.RTL
             val primary = languageCode?.trim()?.lowercase()?.substringBefore('-')?.substringBefore('_').orEmpty()
             return if (primary in RTL_LANG_PREFIXES) ReadingProgression.RTL else ReadingProgression.LTR
         }

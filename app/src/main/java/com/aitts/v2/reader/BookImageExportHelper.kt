@@ -60,6 +60,23 @@ class BookImageExportHelper(
                 )
             }.distinctBy { it.resourcePath.trimStart('/') }
         }
+        if (record.format in setOf(BookFormat.CBZ, BookFormat.DOCX, BookFormat.FB2, BookFormat.MOBI)) {
+            val parser = BookFormatRegistry.parserFor(record.format)
+            val bookFile = library.bookFile(record)
+            val idx = library.loadBookIndex(record.id) ?: parser.indexBook(bookFile, record.title)
+            val coverItems = idx.coverResourcePath?.takeIf { it.isNotBlank() }?.let { cov ->
+                val mime = mimeFromPath(cov)
+                listOf(BookImageItem(cov, sanitizeFileName(cov.substringAfterLast('/'), mime), mime))
+            }.orEmpty()
+            val bodyItems = idx.chapters.flatMap { ch ->
+                runCatching { parser.loadChapter(bookFile, ch).blocks }.getOrDefault(emptyList()).mapNotNull { blk ->
+                    val p = (blk as? com.aitts.v2.reader.model.ReaderBlock.Image)?.resourcePath ?: return@mapNotNull null
+                    val mime = mimeFromPath(p)
+                    BookImageItem(p, sanitizeFileName(p.substringAfterLast('/'), mime), mime)
+                }
+            }
+            return (coverItems + bodyItems).distinctBy { it.resourcePath }
+        }
         if (record.format != BookFormat.EPUB) return emptyList()
         val file = library.bookFile(record)
         if (!file.exists()) return emptyList()

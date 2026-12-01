@@ -58,13 +58,22 @@ class BookImportManager(
             val ext = cleanName.substringAfterLast('.', "").lowercase()
             val fallbackTitle = cleanName.substringBeforeLast('.').ifBlank { cleanName }.ifBlank { "未命名书籍" }
 
-            val sourceFile = writeNormalizedSource(rawStream, bookDir, ext, cleanName)
-            val parser = BookFormatRegistry.resolve(sourceFile, cleanName)
-            val index = parser.indexBook(sourceFile, fallbackTitle)
+            val (sourceFile, resolvedName) = writeNormalizedSource(rawStream, bookDir, ext, cleanName)
+            val parser = BookFormatRegistry.resolve(sourceFile, resolvedName)
+            var coverFileName: String? = null
+            val index = if (parser.format == BookFormat.PDF) {
+                val (pdfIdx, pdfCover) = BookImportSupport.indexPdfAndSaveCover(sourceFile, fallbackTitle, bookDir)
+                coverFileName = pdfCover
+                pdfIdx
+            } else {
+                parser.indexBook(sourceFile, fallbackTitle)
+            }
             library.saveBookIndex(bookId, index)
 
-            val coverFileName = index.coverResourcePath?.let { coverPath ->
-                saveCoverIfPresent(parser, sourceFile, coverPath, bookDir)
+            if (coverFileName == null) {
+                coverFileName = index.coverResourcePath?.let { coverPath ->
+                    saveCoverIfPresent(parser, sourceFile, coverPath, bookDir)
+                }
             }
 
             val now = System.currentTimeMillis()
@@ -100,44 +109,75 @@ class BookImportManager(
         bookDir: File,
         ext: String,
         displayName: String
-    ): File {
+    ): Pair<File, String> {
         PushbackInputStream(BufferedInputStream(rawStream, 16 * 1024), PEEK_BYTES).use { pb ->
             val header = ByteArray(PEEK_BYTES)
             val read = readUpTo(pb, header)
             if (read > 0) pb.unread(header, 0, read)
             val peekSlice = if (read == header.size) header else header.copyOf(read.coerceAtLeast(0))
             if (hasMagicPrefix(peekSlice, 'R'.code, 'a'.code, 'r'.code, '!'.code)) {
-                throw IOException("该文件实际为 RAR 压缩包而非标准 EPUB，请先解压后再导入")
+                throw IOException("该文件实际为 RAR 压缩包而非标准电子书，请先解压后再导入")
             }
-            val targetExt = resolveTargetExt(ext, peekSlice)
-            if (targetExt != "epub" && CharsetDetector.looksLikeBinary(peekSlice)) {
-                throw IOException("暂不支持此二进制文件格式（当前仅支持 EPUB / TXT / Markdown / HTML）")
+            val initialExt = resolveTargetExt(ext, peekSlice)
+            if (initialExt !in BINARY_BOOK_EXTS && CharsetDetector.looksLikeBinary(peekSlice)) {
+                throw IOException("暂不支持此二进制文件格式（支持 EPUB/MOBI/AZW3/PDF/FB2/DOCX/CBZ/TXT/MD/HTML）")
             }
-
-            val destFile = File(bookDir, "source.$targetExt")
+            if (hasMagicPrefix(peekSlice, 0x50, 0x4B, 0x03, 0x04)) {
+                return handleZipContainer(pb, bookDir, displayName)
+            }
+            val destFile = File(bookDir, "source.$initialExt")
             destFile.outputStream().use { out ->
-                if (targetExt == "epub") {
+                if (initialExt in RAW_COPY_EXTS) {
                     copyBounded(pb, out, MAX_BOOK_BYTES, displayName)
                 } else {
                     CharsetDetector.transcodeToUtf8(pb, out, MAX_BOOK_BYTES)
                 }
             }
-            if (targetExt == "epub") {
-                if (!EpubBookParser().canParse(destFile, displayName)) {
-                    throw IOException("文件不是有效的 EPUB 电子书（缺少 META-INF/container.xml）")
-                }
-                EpubEncodingNormalizer.normalizeToUtf8IfNeeded(destFile)
-            }
-            return destFile
+            return destFile to displayName
         }
     }
 
+    private fun handleZipContainer(pb: InputStream, bookDir: File, displayName: String): Pair<File, String> {
+        val rawZip = File(bookDir, "raw_container.zip")
+        rawZip.outputStream().use { copyBounded(pb, it, MAX_BOOK_BYTES, displayName) }
+        val resolved = BookImportSupport.classifyOrUnwrapZip(rawZip, bookDir, displayName, MAX_BOOK_BYTES)
+        val destFile = File(bookDir, "source.${resolved.detectedExt}")
+        if (resolved.file != destFile) {
+            if (!resolved.file.renameTo(destFile)) {
+                resolved.file.copyTo(destFile, overwrite = true)
+                resolved.file.delete()
+            }
+        }
+        if (rawZip.exists() && rawZip != destFile) rawZip.delete()
+        if (resolved.detectedExt == "epub") {
+            EpubEncodingNormalizer.normalizeToUtf8IfNeeded(destFile)
+            BookImportSupport.markEpubNormalized(bookDir)
+        }
+        return destFile to resolved.fileName
+    }
+
     private fun resolveTargetExt(ext: String, peekSlice: ByteArray): String = when {
+        hasMagicPrefix(peekSlice, 0x25, 0x50, 0x44, 0x46, 0x2D) -> "pdf"
+        hasMobiMagic(peekSlice) -> "mobi"
         hasMagicPrefix(peekSlice, 0x50, 0x4B, 0x03, 0x04) || ext == "epub" -> "epub"
+        ext in BookFormat.FB2.extensions || looksLikeFb2(peekSlice) -> "fb2"
+        ext in BookFormat.DOCX.extensions -> "docx"
+        ext in BookFormat.CBZ.extensions -> "cbz"
+        ext in BookFormat.MOBI.extensions -> "mobi"
+        ext in BookFormat.PDF.extensions -> "pdf"
         ext in BookFormat.MARKDOWN.extensions -> "md"
         ext in BookFormat.HTML.extensions -> "html"
         else -> "txt"
     }
+
+    private fun hasMobiMagic(bytes: ByteArray): Boolean {
+        if (bytes.size < 68) return false
+        val tag = String(bytes, 60, 8, Charsets.ISO_8859_1)
+        return tag == "BOOKMOBI" || tag == "TEXtREAd"
+    }
+
+    private fun looksLikeFb2(bytes: ByteArray): Boolean =
+        String(bytes, 0, minOf(1024, bytes.size), Charsets.ISO_8859_1).contains("<FictionBook", ignoreCase = true)
 
     private fun hasMagicPrefix(bytes: ByteArray, vararg magic: Int): Boolean {
         if (bytes.size < magic.size) return false
@@ -215,5 +255,7 @@ class BookImportManager(
         private const val PEEK_BYTES = 4096
         private const val MAX_BOOK_BYTES = 200L * 1024L * 1024L
         private const val MAX_COVER_BYTES = 6 * 1024 * 1024
+        private val BINARY_BOOK_EXTS = setOf("epub", "pdf", "mobi", "docx", "cbz")
+        private val RAW_COPY_EXTS = setOf("epub", "pdf", "mobi", "docx", "cbz", "fb2")
     }
 }

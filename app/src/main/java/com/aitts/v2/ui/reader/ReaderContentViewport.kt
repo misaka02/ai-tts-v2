@@ -203,3 +203,55 @@ private fun ChapterFooterNav(
         }
     }
 }
+
+@Composable
+internal fun ReaderNativeChapterViewport(
+    chapter: ChapterContent,
+    totalChapters: Int,
+    bookProgressPercent: Int,
+    readerSettings: ReaderSettings,
+    colors: ResolvedReaderColors,
+    listState: LazyListState,
+    activeTtsBlock: Int,
+    pendingScrollBlockIndex: Int?,
+    pendingScrollCharOffset: Int,
+    pendingLandOnLastPage: Boolean,
+    showChrome: Boolean,
+    autoScrollActive: Boolean,
+    autoScrollPaused: Boolean,
+    pageTurnEvents: kotlinx.coroutines.flow.Flow<Int>,
+    onConsumedPendingScroll: () -> Unit,
+    onVisibleBlockChanged: (Int, Int) -> Unit,
+    onTapCenter: () -> Unit,
+    onLongPressBlock: (Int, String) -> Unit,
+    onPrevChapter: (Boolean) -> Unit,
+    onNextChapter: () -> Unit,
+    loadImage: suspend (String) -> Bitmap?,
+    onImageClick: (String) -> Unit
+) {
+    if (readerSettings.readingMode == com.aitts.v2.reader.model.ReaderReadingMode.PAGED) {
+        PagedReaderViewport(
+            chapter = chapter, totalChapters = totalChapters, bookProgressPercent = bookProgressPercent,
+            readerSettings = readerSettings, colors = colors, activeTtsBlockIndex = activeTtsBlock,
+            pendingScrollBlockIndex = pendingScrollBlockIndex, pendingScrollCharOffset = pendingScrollCharOffset,
+            pendingLandOnLastPage = pendingLandOnLastPage, showChrome = showChrome,
+            autoScrollActive = autoScrollActive, autoScrollPaused = autoScrollPaused,
+            pageTurnEvents = pageTurnEvents, onConsumedPendingScroll = onConsumedPendingScroll,
+            onVisibleBlockChanged = onVisibleBlockChanged, onTapCenter = onTapCenter,
+            onLongPressBlock = onLongPressBlock, onPrevChapter = onPrevChapter,
+            onNextChapter = onNextChapter, loadImage = loadImage,
+            onImageClick = { path, _ -> onImageClick(path) }
+        )
+    } else {
+        ReaderContentViewport(
+            chapter = chapter, totalChapters = totalChapters, readerSettings = readerSettings,
+            colors = colors, listState = listState, activeTtsBlockIndex = activeTtsBlock,
+            pendingScrollBlockIndex = pendingScrollBlockIndex, autoScrollActive = autoScrollActive,
+            autoScrollPaused = autoScrollPaused, onConsumedPendingScroll = onConsumedPendingScroll,
+            onVisibleBlockChanged = onVisibleBlockChanged, onTapBody = onTapCenter,
+            onLongPressBlock = onLongPressBlock, onPrevChapter = { onPrevChapter(false) },
+            onNextChapter = onNextChapter, loadImage = loadImage,
+            onImageClick = { path, _ -> onImageClick(path) }
+        )
+    }
+}

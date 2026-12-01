@@ -10,11 +10,13 @@ import com.aitts.v2.reader.model.ChapterContent
 import com.aitts.v2.reader.model.ChapterRef
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import java.io.File
 
 enum class ReaderSheet { TOC, SEARCH, APPEARANCE, TTS }
 
 data class ReaderUiState(
     val book: BookRecord? = null,
+    val bookFile: File? = null,
     val index: BookIndex? = null,
     val chapter: ChapterContent? = null,
     val readiumPublication: Publication? = null,

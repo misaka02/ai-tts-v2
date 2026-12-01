@@ -18,19 +18,17 @@ class EpubBookParser : BookFormatParser {
     override val extensions: List<String> = BookFormat.EPUB.extensions
 
     override fun canParse(file: File, fileName: String): Boolean {
-        if (!file.exists() || file.length() < 24) return false
-        val magic = ByteArray(4)
-        file.inputStream().use { if (it.read(magic) < 4) return false }
-        val isZip = magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte() &&
-            magic[2] == 0x03.toByte() && magic[3] == 0x04.toByte()
-        if (!isZip) return false
+        if (!EpubZipSupport.hasZipMagic(file) || file.length() < 24L) return false
         return runCatching {
-            ZipFile(file).use { it.getEntry("META-INF/container.xml") != null }
+            EpubZipSupport.openZipTolerant(file).first.use { zip ->
+                EpubZipSupport.findEntryCaseInsensitive(zip, "META-INF/container.xml") != null ||
+                    EpubXmlSupport.findOpfPath(zip) != null
+            }
         }.getOrDefault(false)
     }
 
     override fun indexBook(file: File, fallbackTitle: String): BookIndex {
-        ZipFile(file).use { zip ->
+        EpubZipSupport.openZipTolerant(file).first.use { zip ->
             val opfPath = EpubXmlSupport.findOpfPath(zip)
                 ?: throw IOException("无效的 EPUB：缺少 container.xml 或 OPF")
             val opf = EpubXmlSupport.parseOpfPackage(zip, opfPath)
@@ -57,7 +55,7 @@ class EpubBookParser : BookFormatParser {
         loadChapter(file, chapter, smartRubyReading = true)
 
     fun loadChapter(file: File, chapter: ChapterRef, smartRubyReading: Boolean): ChapterContent {
-        ZipFile(file).use { zip ->
+        EpubZipSupport.openZipTolerant(file).first.use { zip ->
             val path = EpubXmlSupport.normalizeZipPath("", chapter.locator)
                 ?: throw IOException("非法章节路径: ${chapter.locator}")
             val bytes = EpubXmlSupport.readZipEntryBytes(zip, path, MAX_CHAPTER_BYTES)
@@ -72,7 +70,7 @@ class EpubBookParser : BookFormatParser {
     override fun readResource(file: File, resourcePath: String): ByteArray? {
         val safePath = EpubXmlSupport.normalizeZipPath("", resourcePath) ?: return null
         return runCatching {
-            ZipFile(file).use { zip ->
+            EpubZipSupport.openZipTolerant(file).first.use { zip ->
                 EpubXmlSupport.readZipEntryBytes(zip, safePath, MAX_RESOURCE_BYTES)
             }
         }.getOrNull()
@@ -114,7 +112,8 @@ class EpubBookParser : BookFormatParser {
         while (entries.hasMoreElements()) {
             val entry = entries.nextElement()
             if (!entry.isDirectory) {
-                map.putIfAbsent(entry.name.lowercase(), entry.name)
+                val norm = EpubZipSupport.normalizeEntryName(entry.name) ?: entry.name
+                map.putIfAbsent(norm.lowercase(), entry.name)
             }
         }
         return map

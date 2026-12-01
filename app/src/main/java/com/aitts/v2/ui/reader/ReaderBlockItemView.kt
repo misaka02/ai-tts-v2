@@ -169,7 +169,7 @@ fun ReaderBlockItemView(
     }
 }
 
-private fun resolveImageColorFilter(filter: ReaderImageFilter): ColorFilter? = when (filter) {
+internal fun resolveImageColorFilter(filter: ReaderImageFilter): ColorFilter? = when (filter) {
     ReaderImageFilter.NONE -> null
     ReaderImageFilter.DARKEN -> ColorFilter.colorMatrix(
         ColorMatrix().apply { setToScale(0.75f, 0.75f, 0.75f, 1f) }

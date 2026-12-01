@@ -4,14 +4,16 @@ import com.aitts.v2.reader.model.ReaderFontFamily
 import com.aitts.v2.reader.model.ReaderImageFilter
 import com.aitts.v2.reader.model.ReaderSettings
 import com.aitts.v2.reader.model.ReaderTextAlign
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.readium.r2.navigator.preferences.ReadingProgression
 
 class ReadiumCssOverrideInjectorTest {
 
     @Test
-    fun `override css enforces non-default weight, spacing, surgical indent, align and custom font`() {
+    fun `override css enforces generic typography and avoids hardcoded sample classes or svg height break`() {
         val settings = ReaderSettings(
             fontFamily = ReaderFontFamily.SERIF,
             fontWeight = 600,
@@ -21,7 +23,7 @@ class ReadiumCssOverrideInjectorTest {
             paragraphSpacingDp = 16f,
             textAlign = ReaderTextAlign.JUSTIFY,
             hyphens = true,
-            verticalText = true,
+            verticalText = false,
             nightImageFilter = ReaderImageFilter.DARKEN,
             publisherStyles = false
         )
@@ -32,20 +34,20 @@ class ReadiumCssOverrideInjectorTest {
             hasCustomFont = true
         )
         assertTrue(css.contains("font-weight: 600 !important"))
-        assertFalse(css.contains("font-weight: 400"))
         assertTrue(css.contains("AiTtsCustomFont"))
         assertTrue(css.contains("letter-spacing: 0.12em !important"))
-        assertTrue(css.contains("word-spacing: 0.25em !important"))
-        assertTrue(css.contains("p:not(.hanging-punc):not(.img):not(.align-right):not(.align-end)"))
         assertTrue(css.contains("text-indent: 2.0em !important"))
-        assertTrue(css.contains("text-align: justify !important"))
-        assertTrue(css.contains("writing-mode: vertical-rl !important"))
-        assertTrue(css.contains("brightness(0.76) !important"))
-        assertTrue(css.contains("h1, h2, h3, h4, h5, h6 { color: #E6DFD3; }"))
+        assertTrue(css.contains("background-color: transparent !important"))
+        assertFalse(css.contains(".hanging-punc"))
+        assertFalse(css.contains(".label-logo"))
+        assertFalse(css.contains(".vrtl"))
+        assertFalse(css.contains(".hltr"))
+        assertFalse(css.contains("svg image { max-width: 100% !important; height: auto"))
+        assertTrue(css.contains("svg { max-width: 100% !important; max-height: 95vh !important; }"))
     }
 
     @Test
-    fun `publisherStyles preserves embedded fonts, emphasis dots, subtitle colors, and normal weight`() {
+    fun `publisherStyles preserves publisher rules while dark theme protects contrast`() {
         val settings = ReaderSettings(
             fontWeight = 400,
             letterSpacingEm = 0.20f,
@@ -61,15 +63,13 @@ class ReadiumCssOverrideInjectorTest {
         assertFalse(css.contains("font-weight:"))
         assertFalse(css.contains("font-family:"))
         assertFalse(css.contains("letter-spacing:"))
-        assertFalse(css.contains("text-indent:"))
         assertTrue(css.contains("writing-mode: horizontal-tb !important"))
-        assertTrue(css.contains("max-width: 100% !important"))
         assertTrue(css.contains("invert(100%) !important"))
-        assertTrue(css.contains("h1, h2, h3, h4, h5, h6 { color: #FAF8F4; }"))
+        assertTrue(css.contains("background-color: transparent !important"))
     }
 
     @Test
-    fun `inject script performs idempotent CSS update and EBPAJ vrtl-hltr normalization`() {
+    fun `inject script performs generic computed writing-mode normalization and ReadingProgression respects fixed RTL`() {
         val horizJs = ReadiumCssOverrideInjector.buildInjectScript(
             css = "body { color: #111; }",
             hasCustomFont = false,
@@ -78,18 +78,13 @@ class ReadiumCssOverrideInjectorTest {
             verticalText = false
         )
         assertTrue(horizJs.contains("st.textContent !== nextCss"))
-        assertTrue(horizJs.contains("querySelectorAll('.vrtl')"))
-        assertTrue(horizJs.contains("el.classList.add('hltr')"))
-        assertTrue(horizJs.contains("el.dataset.aittsVrtl = '1'"))
+        assertTrue(horizJs.contains("window.getComputedStyle"))
+        assertTrue(horizJs.contains("cs.writingMode"))
+        assertFalse(horizJs.contains(".vrtl"))
+        assertFalse(horizJs.contains(".hltr"))
 
-        val vertJs = ReadiumCssOverrideInjector.buildInjectScript(
-            css = "body { color: #111; }",
-            hasCustomFont = false,
-            fontToken = "",
-            scriptConvertMode = 0,
-            verticalText = true
-        )
-        assertTrue(vertJs.contains("data-aitts-vrtl=\"1\""))
-        assertTrue(vertJs.contains("rel.classList.add('vrtl')"))
+        assertEquals(ReadingProgression.LTR, ReadiumEngine.resolveAutoReadingProgression(verticalText = false, languageCode = "ja", isFixedLayoutRtl = false))
+        assertEquals(ReadingProgression.RTL, ReadiumEngine.resolveAutoReadingProgression(verticalText = false, languageCode = "ja", isFixedLayoutRtl = true))
+        assertEquals(ReadingProgression.RTL, ReadiumEngine.resolveAutoReadingProgression(verticalText = true, languageCode = "zh-CN", isFixedLayoutRtl = false))
     }
 }

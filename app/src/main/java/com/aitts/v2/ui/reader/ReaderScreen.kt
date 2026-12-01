@@ -115,7 +115,9 @@ fun ReaderScreen(
                 }
             }
     ) {
-        val ready = book != null && (pub != null || (chapter != null && index != null))
+        val isPdfBook = book?.format == com.aitts.v2.reader.model.BookFormat.PDF
+        val pdfFile = state.bookFile
+        val ready = book != null && (pub != null || (isPdfBook && pdfFile != null) || (chapter != null && index != null))
         val errMsg = state.errorMessage
         when {
             state.isLoading && !ready -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
@@ -125,11 +127,12 @@ fun ReaderScreen(
                 onBack = onBack,
                 modifier = Modifier.align(Alignment.Center)
             )
-            book != null && (pub != null || (chapter != null && index != null)) -> {
+            ready && book != null -> {
                 if (pub != null) {
                     ReadiumEpubViewport(
                         bookId = book.id,
                         publication = pub,
+                        bookIndex = index,
                         readiumEngine = viewModel.readiumEngine,
                         initialLocator = state.readiumInitialLocator,
                         readerSettings = readerSettings,
@@ -155,52 +158,33 @@ fun ReaderScreen(
                         onSpeakSelection = viewModel.ttsSearch::startTtsFromReadium,
                         onSearchSelection = { q -> viewModel.openSheet(ReaderSheet.SEARCH); viewModel.ttsSearch.runBookSearch(q) }
                     )
+                } else if (isPdfBook && pdfFile != null) {
+                    PdfReaderViewport(
+                        bookFile = pdfFile,
+                        initialPageIndex = book.progress.chapterIndex,
+                        pendingJumpPageIndex = state.pendingScrollBlockIndex,
+                        readerSettings = readerSettings,
+                        colors = colors,
+                        showChrome = state.showChrome,
+                        pageTurnEvents = pageTurnEvents,
+                        onConsumedJump = viewModel::consumePendingScroll,
+                        onPageChanged = viewModel::onPdfPageChanged,
+                        onTapCenter = viewModel::toggleChrome
+                    )
                 } else if (chapter != null && index != null) {
-                    if (readerSettings.readingMode == ReaderReadingMode.PAGED) {
-                        PagedReaderViewport(
-                            chapter = chapter,
-                            totalChapters = index.chapters.size,
-                            bookProgressPercent = book.progress.progressPercent,
-                            readerSettings = readerSettings,
-                            colors = colors,
-                            activeTtsBlockIndex = activeTtsBlock,
-                            pendingScrollBlockIndex = state.pendingScrollBlockIndex,
-                            pendingScrollCharOffset = state.pendingScrollCharOffset,
-                            pendingLandOnLastPage = state.pendingLandOnLastPage,
-                            showChrome = state.showChrome,
-                            autoScrollActive = state.autoScrollActive,
-                            autoScrollPaused = state.autoScrollPaused,
-                            pageTurnEvents = pageTurnEvents,
-                            onConsumedPendingScroll = viewModel::consumePendingScroll,
-                            onVisibleBlockChanged = viewModel::onVisibleBlockChanged,
-                            onTapCenter = viewModel::toggleChrome,
-                            onLongPressBlock = { idx, txt -> viewModel.setDialogFlags(paragraph = idx to txt) },
-                            onPrevChapter = { landLast -> viewModel.stepChapter(-1, landLast) },
-                            onNextChapter = { viewModel.stepChapter(1, false) },
-                            loadImage = viewModel::loadBookImage,
-                            onImageClick = { path, _ -> viewModel.media.openImageLightbox(path) }
-                        )
-                    } else {
-                        ReaderContentViewport(
-                            chapter = chapter,
-                            totalChapters = index.chapters.size,
-                            readerSettings = readerSettings,
-                            colors = colors,
-                            listState = listState,
-                            activeTtsBlockIndex = activeTtsBlock,
-                            pendingScrollBlockIndex = state.pendingScrollBlockIndex,
-                            autoScrollActive = state.autoScrollActive,
-                            autoScrollPaused = state.autoScrollPaused,
-                            onConsumedPendingScroll = viewModel::consumePendingScroll,
-                            onVisibleBlockChanged = viewModel::onVisibleBlockChanged,
-                            onTapBody = viewModel::toggleChrome,
-                            onLongPressBlock = { idx, txt -> viewModel.setDialogFlags(paragraph = idx to txt) },
-                            onPrevChapter = { viewModel.stepChapter(-1) },
-                            onNextChapter = { viewModel.stepChapter(1) },
-                            loadImage = viewModel::loadBookImage,
-                            onImageClick = { path, _ -> viewModel.media.openImageLightbox(path) }
-                        )
-                    }
+                    ReaderNativeChapterViewport(
+                        chapter = chapter, totalChapters = index.chapters.size, bookProgressPercent = book.progress.progressPercent,
+                        readerSettings = readerSettings, colors = colors, listState = listState, activeTtsBlock = activeTtsBlock,
+                        pendingScrollBlockIndex = state.pendingScrollBlockIndex, pendingScrollCharOffset = state.pendingScrollCharOffset,
+                        pendingLandOnLastPage = state.pendingLandOnLastPage, showChrome = state.showChrome,
+                        autoScrollActive = state.autoScrollActive, autoScrollPaused = state.autoScrollPaused,
+                        pageTurnEvents = pageTurnEvents, onConsumedPendingScroll = viewModel::consumePendingScroll,
+                        onVisibleBlockChanged = viewModel::onVisibleBlockChanged, onTapCenter = viewModel::toggleChrome,
+                        onLongPressBlock = { idx, txt -> viewModel.setDialogFlags(paragraph = idx to txt) },
+                        onPrevChapter = { landLast -> viewModel.stepChapter(-1, landLast) },
+                        onNextChapter = { viewModel.stepChapter(1, false) },
+                        loadImage = viewModel::loadBookImage, onImageClick = viewModel.media::openImageLightbox
+                    )
                 }
 
                 val canShowFloatingOverlays = !state.showChrome && state.activeSheet == null

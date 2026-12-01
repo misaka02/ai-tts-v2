@@ -7,7 +7,12 @@ enum class BookFormat(val label: String, val extensions: List<String>) {
     EPUB("EPUB", listOf("epub")),
     TXT("TXT", listOf("txt", "text", "log")),
     MARKDOWN("Markdown", listOf("md", "markdown")),
-    HTML("HTML", listOf("html", "htm", "xhtml"))
+    HTML("HTML", listOf("html", "htm", "xhtml")),
+    FB2("FB2", listOf("fb2")),
+    DOCX("DOCX", listOf("docx")),
+    MOBI("MOBI / AZW3", listOf("mobi", "prc", "azw", "azw3")),
+    PDF("PDF", listOf("pdf")),
+    CBZ("CBZ 漫画", listOf("cbz"))
 }
 
 @Serializable

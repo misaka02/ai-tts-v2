@@ -29,6 +29,11 @@ object BookFormatRegistry {
 
     private val parsers: List<BookFormatParser> = listOf(
         EpubBookParser(),
+        MobiBookParser(),
+        Fb2BookParser(),
+        DocxBookParser(),
+        CbzBookParser(),
+        PdfMetadataParser(),
         MarkdownBookParser(),
         HtmlBookParser(),
         TxtBookParser()

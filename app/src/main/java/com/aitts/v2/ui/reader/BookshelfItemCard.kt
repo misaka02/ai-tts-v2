@@ -280,7 +280,7 @@ fun BookshelfEmptyCard(onImportClick: () -> Unit, onOpenFileManager: () -> Unit)
         Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Text("本地书架尚无藏书", style = MaterialTheme.typography.titleMedium)
         Text(
-            text = "采用 Readium 内核渲染 EPUB 2/3（完整样式/插图/笔记），配合流式分页处理超大 TXT/Markdown/HTML，支持多选直导与网盘同步。",
+            text = "支持 EPUB 2/3（Readium 原生排版）、MOBI/AZW3、PDF、FB2、DOCX、CBZ 漫画及超长 TXT/Markdown/HTML，支持多选导入与网盘同步。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

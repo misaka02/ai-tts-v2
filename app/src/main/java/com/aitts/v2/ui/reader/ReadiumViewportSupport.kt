@@ -12,6 +12,7 @@ import android.view.MenuItem
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import com.aitts.v2.reader.ChineseScriptConverter
+import com.aitts.v2.reader.model.BookIndex
 import com.aitts.v2.reader.model.ReaderPageAnimation
 import com.aitts.v2.reader.model.ReaderReadingMode
 import com.aitts.v2.reader.model.ReaderScriptConvert
@@ -56,14 +57,14 @@ internal const val READER_INTERACTION_JS = """
       }
     }
     if (!bridge.onImageTap) return;
-    var bodyCls = document.body ? document.body.classList : null;
-    if (bodyCls && (bodyCls.contains('p-cover') || bodyCls.contains('p-image'))) return;
     var img = t && t.closest ? (t.closest('img') || t.closest('image')) : null;
     if (!img) return;
     var rect = img.getBoundingClientRect ? img.getBoundingClientRect() : null;
+    var txtLen = document.body && document.body.innerText ? document.body.innerText.trim().length : 0;
     if (rect && rect.width > 0 && rect.height > 0) {
       if (rect.width < 32 && rect.height < 32) return;
       if (rect.width >= window.innerWidth * 0.82 && rect.height >= window.innerHeight * 0.55) return;
+      if (txtLen < 24 && rect.height >= window.innerHeight * 0.45) return;
     }
     var src = img.getAttribute('src') || img.getAttribute('href') || img.getAttribute('xlink:href') || '';
     if (!src) return;
@@ -179,7 +180,8 @@ internal fun toHexRgb(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 internal fun resolveReadiumChapterTitle(
     publication: org.readium.r2.shared.publication.Publication,
     chapterIndex: Int,
-    locator: org.readium.r2.shared.publication.Locator
+    locator: org.readium.r2.shared.publication.Locator,
+    bookIndex: BookIndex? = null
 ): String {
     locator.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val targetPath = locator.href.toString().substringBefore('#').trimStart('/')
@@ -198,7 +200,14 @@ internal fun resolveReadiumChapterTitle(
             !link.title.isNullOrBlank()
     }?.title?.trim()
     if (!tocTitle.isNullOrBlank()) return tocTitle
+    val indexTitle = bookIndex?.chapters?.firstOrNull { ch ->
+        val path = ch.locator.substringBefore('#').trimStart('/')
+        (path == targetPath || targetPath.endsWith("/$path") || path.endsWith("/$targetPath")) &&
+            ch.title.isNotBlank()
+    }?.title?.trim()
+    if (!indexTitle.isNullOrBlank()) return indexTitle
     return publication.readingOrder.getOrNull(chapterIndex)?.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: bookIndex?.chapters?.getOrNull(chapterIndex)?.title?.trim()?.takeIf { it.isNotEmpty() }
         ?: "第 ${chapterIndex + 1} 章"
 }
 

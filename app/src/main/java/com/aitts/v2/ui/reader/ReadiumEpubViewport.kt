@@ -30,6 +30,7 @@ import androidx.fragment.app.FragmentContainerView
 import com.aitts.v2.reader.ReadiumCssOverrideInjector
 import com.aitts.v2.reader.ReadiumEngine
 import com.aitts.v2.reader.model.BookHighlight
+import com.aitts.v2.reader.model.BookIndex
 import com.aitts.v2.reader.model.ReaderPageAnimation
 import com.aitts.v2.reader.model.ReaderReadingMode
 import com.aitts.v2.reader.model.ReaderSettings
@@ -56,6 +57,7 @@ import java.io.File
 fun ReadiumEpubViewport(
     bookId: String,
     publication: Publication,
+    bookIndex: BookIndex? = null,
     readiumEngine: ReadiumEngine,
     initialLocator: Locator?,
     readerSettings: ReaderSettings,
@@ -246,7 +248,7 @@ fun ReadiumEpubViewport(
             val chapIdx = readiumEngine.resolveChapterIndex(publication, loc)
             val totalProg = (loc.locations.totalProgression ?: 0.0).toFloat()
             val posIdx = loc.locations.position ?: 0
-            val title = resolveReadiumChapterTitle(publication, chapIdx, loc)
+            val title = resolveReadiumChapterTitle(publication, chapIdx, loc, bookIndex)
             currentLocatorCb(chapIdx, loc.toJSON().toString(), totalProg, title, posIdx)
         }
     }
